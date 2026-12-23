@@ -1,0 +1,10 @@
+{% extends 'base.html' %}
+{% block titulo %}Para el contador{% endblock %}
+{% block contenido %}
+<div class="titulo"><h1>Para el contador</h1></div>
+<form class="tarjeta apilado" method="get" action="/exportar">
+  <p>Descarga un Excel con documentos aprobados, retenciones y pagos del periodo.</p>
+  <div class="campos"><label>Desde<input type="date" name="desde" value="{{ desde }}" required></label><label>Hasta<input type="date" name="hasta" value="{{ hasta }}" required></label></div>
+  <button>Descargar Excel</button>
+</form>
+{% endblock %}

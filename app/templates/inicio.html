@@ -1,0 +1,16 @@
+{% extends 'base.html' %}{% from 'macros.html' import tabla %}
+{% block titulo %}Inicio{% endblock %}
+{% block contenido %}
+<div class="titulo"><h1>Inicio</h1>
+  {% if puede(ctx.rol, 'registrar') %}<div class="acciones"><a class="boton" href="/documentos/nuevo?clase=por_pagar">Registrar cuenta por pagar</a><a class="boton secundario" href="/documentos/nuevo?clase=por_cobrar">Registrar venta</a></div>{% endif %}
+</div>
+<div class="cifras">
+  <div class="tarjeta"><div class="suave">Por pagar, aprobado</div><div class="cifra">{{ r.por_pagar|pesos }}</div><div class="pequeno suave">Vencido: {{ r.vencido_por_pagar|pesos }}</div></div>
+  <div class="tarjeta"><div class="suave">Por cobrar</div><div class="cifra">{{ r.por_cobrar|pesos }}</div><div class="pequeno suave">Vencido: {{ r.vencido_por_cobrar|pesos }}</div></div>
+  <div class="tarjeta"><div class="suave">Por aprobar</div><div class="cifra">{{ r.por_aprobar|length }}</div><div class="pequeno suave">{{ 'documento' if r.por_aprobar|length == 1 else 'documentos' }}</div></div>
+</div>
+{% if r.por_aprobar %}<section class="tarjeta"><h2>Por aprobar</h2>{{ tabla(r.por_aprobar) }}</section>{% endif %}
+{% if r.sin_documento_soporte %}<section class="tarjeta"><h2>Falta el documento soporte de la DIAN</h2>
+  <p class="suave">Sin él, el gasto puede no ser deducible. Se transmite el mismo día de la operación o, si es acumulado, el último día hábil de esa semana.</p>{{ tabla(r.sin_documento_soporte) }}</section>{% endif %}
+<section class="tarjeta"><h2>Próximos vencimientos</h2>{% if r.proximos %}{{ tabla(r.proximos) }}{% else %}<p class="suave">No hay saldos pendientes.</p>{% endif %}</section>
+{% endblock %}

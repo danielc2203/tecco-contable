@@ -1,0 +1,26 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: contable
+      POSTGRES_PASSWORD: ${CLAVE_BD:?Define CLAVE_BD en el archivo .env}
+      POSTGRES_DB: contable
+    volumes: ["bd:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U contable"]
+      interval: 3s
+      retries: 20
+  app:
+    build: .
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      DATABASE_URL: postgresql+psycopg://contable:${CLAVE_BD}@db:5432/contable
+      SECRET_KEY: ${SECRET_KEY:?Define SECRET_KEY en el archivo .env}
+      COOKIE_SEGURA: ${COOKIE_SEGURA:-true}
+    volumes: ["soportes:/datos/soportes"]
+    # Solo escucha en este equipo. Para publicarlo, pon delante un proxy con HTTPS.
+    ports: ["127.0.0.1:8000:8000"]
+volumes:
+  bd:
+  soportes:

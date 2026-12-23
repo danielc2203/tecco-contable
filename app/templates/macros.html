@@ -1,0 +1,17 @@
+{% macro oculto(csrf) %}<input type="hidden" name="csrf" value="{{ csrf }}">{% endmacro %}
+{% macro estado(d) %}<span class="estado {{ d.situacion }}">{{ 'Por aprobar' if d.situacion == 'radicada' else d.situacion|capitalize }}</span>
+{%- if d.saldo > 0 and d.vence < hoy() %} <span class="estado vencida">Vencida</span>{% endif %}{% endmacro %}
+{% macro tabla(lista) %}
+<div class="tabla"><table>
+  <thead><tr><th>Radicado</th><th>Tercero</th><th>Documento</th><th>Vence</th><th class="num">Neto</th><th class="num">Saldo</th><th>Estado</th></tr></thead>
+  <tbody>{% for d in lista %}<tr>
+    <td><a href="/documentos/{{ d.id }}">{{ d.codigo }}</a></td>
+    <td>{{ d.tercero.nombre }}</td>
+    <td>{{ d.tipo|tipo }}<br><span class="suave pequeno">{{ d.numero }}</span></td>
+    <td>{{ d.vence }}</td>
+    <td class="num">{{ d.neto|pesos }}</td>
+    <td class="num">{% if d.estado.value == 'aprobada' %}{{ d.saldo|pesos }}{% endif %}</td>
+    <td>{{ estado(d) }}</td>
+  </tr>{% endfor %}</tbody>
+</table></div>
+{% endmacro %}

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="es-CO">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block titulo %}{% endblock %} · TECCO Contable</title>
+  <link rel="icon" href="/static/logo.svg">
+  <link rel="stylesheet" href="/static/estilos.css">
+</head>
+<body>
+{% from 'macros.html' import oculto %}
+{% if ctx %}
+{% set ruta = request.url.path %}
+<div class="marco">
+  <nav class="lado" aria-label="Principal">
+    <div class="marca"><img src="/static/logo.svg" alt="">TECCO Contable</div>
+    <a href="/" {% if ruta == '/' %}class="actual" aria-current="page"{% endif %}>Inicio</a>
+    <a href="/documentos?clase=por_pagar" {% if ruta.startswith('/documentos') and seccion|default('') != 'por_cobrar' %}class="actual"{% endif %}>Por pagar</a>
+    <a href="/documentos?clase=por_cobrar" {% if seccion|default('') == 'por_cobrar' %}class="actual"{% endif %}>Por cobrar</a>
+    <a href="/terceros" {% if ruta == '/terceros' %}class="actual"{% endif %}>Terceros</a>
+    <a href="/parametros" {% if ruta.startswith('/parametros') %}class="actual"{% endif %}>Conceptos y retenciones</a>
+    {% if puede(ctx.rol, 'exportar') %}<a href="/exportar" {% if ruta == '/exportar' %}class="actual"{% endif %}>Para el contador</a>{% endif %}
+    {% if puede(ctx.rol, 'administrar') %}<a href="/equipo" {% if ruta.startswith('/equipo') %}class="actual"{% endif %}>Equipo</a>{% endif %}
+    <div class="pie apilado">
+      {% if request.state.membresias|length > 1 %}
+      <form method="post" action="/empresa-activa">{{ oculto(csrf) }}
+        <select name="empresa" aria-label="Empresa">{% for m in request.state.membresias %}<option value="{{ m.empresa_id }}" {% if m.empresa_id == ctx.empresa.id %}selected{% endif %}>{{ m.empresa.nombre }}</option>{% endfor %}</select>
+        <button class="enlace">Cambiar de empresa</button>
+      </form>
+      {% else %}<div>{{ ctx.empresa.nombre }}</div>{% endif %}
+      <div>{{ ctx.usuario.nombre }}<br>{{ ctx.rol.value|capitalize }}</div>
+      <div><a href="/clave">Cambiar clave</a></div>
+      <form method="post" action="/salir">{{ oculto(csrf) }}<button class="enlace">Salir</button></form>
+    </div>
+  </nav>
+  <main>
+    {% if aviso %}<div class="aviso" role="status">{{ aviso }}</div>{% endif %}
+    {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
+    {% block contenido scoped %}{% endblock %}
+  </main>
+</div>
+{% else %}
+<main class="puerta">
+  <div class="marca"><img src="/static/logo.svg" alt="">TECCO Contable</div>
+  {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
+  {% block puerta scoped %}{% endblock %}
+</main>
+{% endif %}
+</body>
+</html>

@@ -1,0 +1,10 @@
+{% extends 'base.html' %}{% from 'macros.html' import oculto %}
+{% block titulo %}Ingresar{% endblock %}
+{% block puerta %}
+<form class="tarjeta apilado" method="post">{{ oculto(csrf) }}
+  <h1>Ingresar</h1>
+  <label>Correo<input type="email" name="correo" value="{{ correo|default('') }}" autocomplete="username" required autofocus></label>
+  <label>Clave<input type="password" name="clave" autocomplete="current-password" required></label>
+  <button>Ingresar</button>
+</form>
+{% endblock %}

@@ -1,0 +1,61 @@
+{% set seccion = d.clase.value %}{% extends 'base.html' %}{% from 'macros.html' import oculto, estado with context %}
+{% set cobrar = d.clase.value == 'por_cobrar' %}
+{% set abierto = d.estado.value in ('radicada', 'aprobada') %}
+{% block titulo %}{{ d.codigo }}{% endblock %}
+{% block contenido %}
+<div class="titulo"><div><h1>{{ d.codigo }}</h1><div class="suave">{{ d.tipo|tipo }} {{ d.numero }} de {{ d.tercero.nombre }}</div></div><div>{{ estado(d) }}</div></div>
+<div class="columnas"><div>
+  <section class="tarjeta"><h2>Valores</h2><table><tbody>
+    <tr><td>Subtotal</td><td class="num">{{ d.subtotal|pesos }}</td></tr>
+    <tr><td>IVA</td><td class="num">{{ d.iva|pesos }}</td></tr>
+    {% for r in d.retenciones %}<tr><td>{{ r.nombre }}<br><span class="suave pequeno">{{ r.porcentaje|porcentaje }} sobre {{ r.base|pesos }}</span></td><td class="num">-{{ r.valor|pesos }}</td></tr>{% endfor %}
+    <tr class="neto"><td>{{ 'Neto por recibir' if cobrar else 'Neto por pagar' }}</td><td class="num">{{ d.neto|pesos }}</td></tr>
+    {% if d.estado.value == 'aprobada' %}<tr><td>{{ 'Recibido' if cobrar else 'Pagado' }}</td><td class="num">{{ d.pagado|pesos }}</td></tr><tr class="neto"><td>Saldo</td><td class="num">{{ d.saldo|pesos }}</td></tr>{% endif %}
+  </tbody></table></section>
+
+  <section class="tarjeta"><h2>Detalle</h2><table><tbody>
+    <tr><td class="suave">Descripción</td><td>{{ d.descripcion }}</td></tr>
+    <tr><td class="suave">Concepto</td><td>{{ d.concepto.nombre }}{% if d.concepto.cuenta %}, cuenta {{ d.concepto.cuenta }}{% endif %}</td></tr>
+    <tr><td class="suave">Fecha</td><td>{{ d.fecha }}</td></tr>
+    <tr><td class="suave">Vence</td><td>{{ d.vence }}</td></tr>
+    {% if not cobrar and d.tercero.datos_pago %}<tr><td class="suave">Datos de pago</td><td>{{ d.tercero.datos_pago }}</td></tr>{% endif %}
+    {% if d.documento_soporte %}<tr><td class="suave">Documento soporte DIAN</td><td>{{ d.documento_soporte }}</td></tr>{% endif %}
+    {% if d.motivo %}<tr><td class="suave">Motivo</td><td>{{ d.motivo }}</td></tr>{% endif %}
+  </tbody></table></section>
+
+  {% if d.pagos %}<section class="tarjeta"><h2>{{ 'Pagos recibidos' if cobrar else 'Pagos hechos' }}</h2><div class="tabla"><table>
+    <thead><tr><th>Fecha</th><th>Cuenta</th><th>Referencia</th><th class="num">Valor</th><th></th></tr></thead><tbody>
+    {% for p in d.pagos %}<tr><td>{{ p.fecha }}</td><td>{{ p.banco.nombre }}</td><td>{{ p.referencia }}{% if p.motivo %}<br><span class="suave pequeno">Reverso: {{ p.motivo }}</span>{% endif %}</td><td class="num">{{ p.valor|pesos }}</td>
+      <td>{% if p.id in reversados %}<span class="suave">Reversado</span>{% elif not p.reversa_de and puede(ctx.rol, 'administrar') %}<details><summary>Reversar</summary><form class="apilado" method="post" action="/documentos/{{ d.id }}/pagos/{{ p.id }}/reversar">{{ oculto(csrf) }}<label>Motivo<input name="motivo" maxlength="500" required></label><button class="peligro">Reversar pago</button></form></details>{% endif %}</td></tr>{% endfor %}
+  </tbody></table></div></section>{% endif %}
+
+  <section class="tarjeta"><h2>Soportes</h2>
+    {% for x in d.soportes %}<p><a href="/soportes/{{ x.id }}">{{ x.nombre }}</a> <span class="suave pequeno">{{ (x.tamano / 1024)|round|int }} KB</span></p>{% else %}<p class="suave">Sin archivos.</p>{% endfor %}
+    {% if puede(ctx.rol, 'registrar') %}<form method="post" action="/documentos/{{ d.id }}/soportes" enctype="multipart/form-data">{{ oculto(csrf) }}<label>Adjuntar <span class="pista">PDF, PNG o JPG, máximo 10 MB</span><input type="file" name="archivo" accept=".pdf,.png,.jpg,.jpeg" required></label><div class="acciones"><button class="secundario">Subir</button></div></form>{% endif %}
+  </section>
+</div><div>
+  {% if d.estado.value == 'radicada' %}<section class="tarjeta apilado"><h2>Aprobación</h2>
+    <p>{{ d.aprobaciones|length }} de {{ ctx.empresa.aprobaciones_requeridas }} {{ 'aprobación' if ctx.empresa.aprobaciones_requeridas == 1 else 'aprobaciones' }}{% for a in d.aprobaciones %}<br><span class="suave pequeno">{{ a.usuario.nombre }}, {{ a.creado_en|momento }}</span>{% endfor %}</p>
+    {% if puede(ctx.rol, 'aprobar') %}{% if ya_aprobo %}<p class="suave">Ya aprobaste. Falta otra persona.</p>{% else %}<form method="post" action="/documentos/{{ d.id }}/aprobar">{{ oculto(csrf) }}<button>Aprobar {{ d.neto|pesos }}</button></form>{% endif %}
+    <details><summary>Rechazar</summary><form class="apilado" method="post" action="/documentos/{{ d.id }}/rechazar">{{ oculto(csrf) }}<label>Motivo<input name="motivo" maxlength="500" required></label><button class="peligro">Rechazar</button></form></details>{% endif %}
+    {% if puede(ctx.rol, 'registrar') %}<p><a href="/documentos/{{ d.id }}/corregir">Corregir datos</a></p>{% endif %}
+  </section>{% endif %}
+
+  {% if d.falta_documento_soporte %}<section class="tarjeta apilado"><h2>Documento soporte de la DIAN</h2><p class="nota">Pendiente. Emítelo en la solución gratuita de la DIAN y anota aquí su número.</p>
+    {% if puede(ctx.rol, 'registrar') %}<form class="apilado" method="post" action="/documentos/{{ d.id }}/documento-soporte">{{ oculto(csrf) }}<label>Número<input name="numero" maxlength="40" required></label><button class="secundario">Guardar número</button></form>{% endif %}</section>{% endif %}
+
+  {% if d.saldo > 0 and puede(ctx.rol, 'pagar') %}<section class="tarjeta"><h2>{{ 'Registrar pago recibido' if cobrar else 'Registrar pago hecho' }}</h2>
+    {% if bancos %}<form class="apilado" method="post" action="/documentos/{{ d.id }}/pagos">{{ oculto(csrf) }}<input type="hidden" name="ficha" value="{{ ficha }}">
+      <p class="pista">Esto deja constancia; no mueve dinero del banco.</p>
+      <label>Valor<input name="valor" value="{{ (d.saldo|pesos)[1:] }}" inputmode="decimal" required></label>
+      <label>Fecha<input type="date" name="fecha" value="{{ hoy() }}" max="{{ hoy() }}" required></label>
+      <label>Banco o caja<select name="banco_id" required><option value="">Escoge</option>{% for b in bancos %}<option value="{{ b.id }}">{{ b.nombre }}</option>{% endfor %}</select></label>
+      <label>Referencia o comprobante<input name="referencia" maxlength="80" required></label>
+      <button>Registrar pago</button></form>
+    {% else %}<p>Crea primero la cuenta de banco o caja en <a href="/parametros">Conceptos y retenciones</a>.</p>{% endif %}</section>{% endif %}
+
+  {% if abierto and puede(ctx.rol, 'administrar') %}<section class="tarjeta"><details><summary>Anular documento</summary><form class="apilado" method="post" action="/documentos/{{ d.id }}/anular">{{ oculto(csrf) }}<label>Motivo<input name="motivo" maxlength="500" required></label><button class="peligro">Anular</button></form></details></section>{% endif %}
+
+  <section class="tarjeta"><h2>Historial</h2>{% for h in historial %}<p class="pequeno"><strong>{{ h.accion|accion }}</strong><br><span class="suave">{{ h.usuario.nombre }}, {{ h.creado_en|momento }}</span></p>{% endfor %}</section>
+</div></div>
+{% endblock %}

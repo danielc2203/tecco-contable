@@ -16,7 +16,8 @@ docker compose up -d --build
 docker compose exec app python -m app.cli   # crea la empresa y tu usuario
 ```
 
-Abre http://localhost:8000.
+Abre http://localhost:8000. Para verlo con datos ficticios, usa `python -m app.demo` en vez de
+`app.cli`; exige una base vacía.
 
 Primeros pasos: crea los conceptos y el banco en «Conceptos y retenciones», luego los terceros.
 Las cuentas contables y las tarifas de retención las define el contador; no viene ninguna cargada.
@@ -41,6 +42,14 @@ Para correrlo sin Docker, define `DATABASE_URL` en `.env`. Las pruebas usan
 - Los pagos y el historial no se editan ni se borran. Un error se corrige con un reverso.
 - Las retenciones guardan la tarifa del momento; un cambio posterior no altera lo registrado.
 - El dinero se guarda como decimal exacto. Las retenciones se redondean al peso.
+
+## Publicarlo en un servidor
+
+1. En `.env`, usa `COOKIE_SEGURA=true` y un `PUERTO` libre, por ejemplo `8100`.
+2. `docker compose up -d --build`. La aplicación solo escucha en `127.0.0.1` y la base no publica puertos.
+3. Copia `despliegue/nginx.conf` como un sitio nuevo, crea `/etc/nginx/contable.htpasswd`, y ejecuta
+   `nginx -t` antes de recargar.
+4. Pide el certificado con el comando que está al inicio de ese archivo.
 
 ## Antes de usarlo en producción
 

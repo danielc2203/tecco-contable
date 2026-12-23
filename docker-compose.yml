@@ -1,6 +1,7 @@
 services:
   db:
     image: postgres:16
+    restart: unless-stopped
     environment:
       POSTGRES_USER: contable
       POSTGRES_PASSWORD: ${CLAVE_BD:?Define CLAVE_BD en el archivo .env}
@@ -20,7 +21,8 @@ services:
       COOKIE_SEGURA: ${COOKIE_SEGURA:-true}
     volumes: ["soportes:/datos/soportes"]
     # Solo escucha en este equipo. Para publicarlo, pon delante un proxy con HTTPS.
-    ports: ["127.0.0.1:8000:8000"]
+    ports: ["127.0.0.1:${PUERTO:-8000}:8000"]
+    restart: unless-stopped
 volumes:
   bd:
   soportes:

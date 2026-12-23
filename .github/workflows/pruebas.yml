@@ -24,3 +24,17 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run pytest -q
+  contenedor:
+    runs-on: ubuntu-latest
+    env:
+      CLAVE_BD: soloparapruebas
+      SECRET_KEY: clave-solo-para-pruebas-0123456789abcdef
+      PUERTO: 8080
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up -d --build
+      - name: La página de ingreso responde
+        run: curl --fail --silent --show-error --output /dev/null --retry 20 --retry-delay 2 --retry-all-errors http://127.0.0.1:8080/ingresar
+      - name: Registros
+        if: failure()
+        run: docker compose logs

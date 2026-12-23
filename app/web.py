@@ -163,7 +163,7 @@ def ingresar(
             request,
             "ingresar.html",
             estado=401,
-            error="El correo o la clave no son correctos. Tras 5 intentos fallidos "
+            error="El correo o la contraseña no son correctos. Tras 5 intentos fallidos "
             "la cuenta se bloquea 15 minutos.",
             correo=correo,
         )
@@ -194,11 +194,11 @@ def cambiar_clave(
 ):
     error = None
     if not verificar_clave(usuario.clave_hash, actual):
-        error = "La clave actual no es correcta"
+        error = "La contraseña actual no es correcta"
     elif nueva != repetida:
-        error = "Las claves nuevas no coinciden"
+        error = "Las contraseñas nuevas no coinciden"
     elif nueva == actual:
-        error = "La clave nueva debe ser distinta"
+        error = "La contraseña nueva debe ser distinta"
     else:
         try:
             usuario.clave_hash = cifrar_clave(nueva)
@@ -212,7 +212,7 @@ def cambiar_clave(
     usuario.version_sesion += 1
     db.commit()
     request.session["version"] = usuario.version_sesion
-    return ir(request, "/", "Clave actualizada")
+    return ir(request, "/", "Contraseña actualizada")
 
 
 @router.post("/empresa-activa", dependencies=[CSRF])
@@ -729,7 +729,7 @@ def agregar_usuario(
         request,
         ctx,
         lambda: s.agregar_usuario(ctx, correo=correo, nombre=nombre, rol=rol, clave=clave),
-        "Persona agregada. Deberá cambiar la clave al entrar",
+        "Persona agregada. Deberá cambiar la contraseña al entrar",
     )
 
 

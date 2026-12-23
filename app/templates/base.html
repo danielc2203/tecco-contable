@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block titulo %}{% endblock %} · TECCO Contable</title>
-  <link rel="icon" href="/static/logo.svg">
+  <link rel="icon" type="image/png" href="/static/icono.png">
   <link rel="stylesheet" href="/static/estilos.css">
 </head>
 <body>
@@ -13,7 +13,7 @@
 {% set ruta = request.url.path %}
 <div class="marco">
   <nav class="lado" aria-label="Principal">
-    <div class="marca"><img src="/static/logo.svg" alt="">TECCO Contable</div>
+    <div class="marca"><img src="/static/simbolo-claro.png" alt="">TECCO Contable</div>
     <a href="/" {% if ruta == '/' %}class="actual" aria-current="page"{% endif %}>Inicio</a>
     <a href="/documentos?clase=por_pagar" {% if ruta.startswith('/documentos') and seccion|default('') != 'por_cobrar' %}class="actual"{% endif %}>Por pagar</a>
     <a href="/documentos?clase=por_cobrar" {% if seccion|default('') == 'por_cobrar' %}class="actual"{% endif %}>Por cobrar</a>
@@ -29,7 +29,7 @@
       </form>
       {% else %}<div>{{ ctx.empresa.nombre }}</div>{% endif %}
       <div>{{ ctx.usuario.nombre }}<br>{{ ctx.rol.value|capitalize }}</div>
-      <div><a href="/clave">Cambiar clave</a></div>
+      <div><a href="/clave">Cambiar contraseña</a></div>
       <form method="post" action="/salir">{{ oculto(csrf) }}<button class="enlace">Salir</button></form>
     </div>
   </nav>
@@ -40,11 +40,13 @@
   </main>
 </div>
 {% else %}
-<main class="puerta">
-  <div class="marca"><img src="/static/logo.svg" alt="">TECCO Contable</div>
-  {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
-  {% block puerta scoped %}{% endblock %}
-</main>
+<div class="entrada">
+  <main class="puerta">
+    <img class="logo" src="/static/logo.png" alt="TECCO IA S.A.S." width="560" height="261">
+    {% block puerta scoped %}{% endblock %}
+  </main>
+  <div class="portada" aria-hidden="true"><p>Contable</p></div>
+</div>
 {% endif %}
 </body>
 </html>

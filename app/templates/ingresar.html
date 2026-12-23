@@ -1,10 +1,12 @@
 {% extends 'base.html' %}{% from 'macros.html' import oculto %}
-{% block titulo %}Ingresar{% endblock %}
+{% block titulo %}Iniciar sesión{% endblock %}
 {% block puerta %}
-<form class="tarjeta apilado" method="post">{{ oculto(csrf) }}
-  <h1>Ingresar</h1>
+<form class="apilado" method="post">{{ oculto(csrf) }}
+  <h1>Iniciar sesión</h1>
+  {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
   <label>Correo<input type="email" name="correo" value="{{ correo|default('') }}" autocomplete="username" required autofocus></label>
-  <label>Clave<input type="password" name="clave" autocomplete="current-password" required></label>
-  <button>Ingresar</button>
+  <label>Contraseña<input type="password" name="clave" autocomplete="current-password" required></label>
+  <button>Entrar</button>
+  <p class="suave pequeno">Si olvidaste tu contraseña, pídele una temporal a quien administra el sistema.</p>
 </form>
 {% endblock %}

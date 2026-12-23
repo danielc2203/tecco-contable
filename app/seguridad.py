@@ -32,7 +32,7 @@ def puede(rol: Rol, permiso: str) -> bool:
 
 def cifrar_clave(clave: str) -> str:
     if len(clave) < CLAVE_MINIMA:
-        raise ValueError(f"La clave debe tener al menos {CLAVE_MINIMA} caracteres")
+        raise ValueError(f"La contraseña debe tener al menos {CLAVE_MINIMA} caracteres")
     return _hasher.hash(clave)
 
 

@@ -9,7 +9,7 @@
   <details><summary>Agregar persona</summary><form method="post" action="/equipo">{{ oculto(csrf) }}<div class="campos">
     <label>Nombre<input name="nombre" maxlength="200" required></label><label>Correo<input type="email" name="correo" required></label>
     <label>Rol<select name="rol">{% for r in roles %}<option value="{{ r.value }}">{{ r.value|capitalize }}: {{ permisos[r.value] }}</option>{% endfor %}</select></label>
-    <label>Clave temporal <span class="pista">Mínimo 12 caracteres</span><input type="password" name="clave" autocomplete="new-password" minlength="12" required></label></div><div class="acciones"><button>Agregar</button></div></form></details>
+    <label>Contraseña temporal <span class="pista">Mínimo 12 caracteres</span><input type="password" name="clave" autocomplete="new-password" minlength="12" required></label></div><div class="acciones"><button>Agregar</button></div></form></details>
 </section>
 <section class="tarjeta"><h2>Regla de aprobación</h2><form class="filtros" method="post" action="/aprobaciones">{{ oculto(csrf) }}<label>Personas que deben aprobar cada cuenta<input type="number" name="cantidad" min="1" max="5" value="{{ ctx.empresa.aprobaciones_requeridas }}" required></label><button class="secundario">Guardar</button></form></section>
 <section class="tarjeta"><h2>Últimos movimientos</h2><div class="tabla"><table><thead><tr><th>Cuándo</th><th>Quién</th><th>Qué hizo</th><th>Detalle</th></tr></thead><tbody>

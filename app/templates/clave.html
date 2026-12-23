@@ -1,12 +1,13 @@
 {% extends 'base.html' %}{% from 'macros.html' import oculto %}
-{% block titulo %}Cambiar clave{% endblock %}
+{% block titulo %}Cambiar contraseña{% endblock %}
 {% block puerta %}
-<form class="tarjeta apilado" method="post">{{ oculto(csrf) }}
-  <h1>Cambiar clave</h1>
-  {% if obligatorio %}<p class="nota">Antes de continuar, reemplaza la clave que te dieron.</p>{% endif %}
-  <label>Clave actual<input type="password" name="actual" autocomplete="current-password" required></label>
-  <label>Clave nueva <span class="pista">Mínimo 12 caracteres</span><input type="password" name="nueva" autocomplete="new-password" minlength="12" required></label>
-  <label>Repite la clave nueva<input type="password" name="repetida" autocomplete="new-password" minlength="12" required></label>
+<form class="apilado" method="post">{{ oculto(csrf) }}
+  <h1>Cambiar contraseña</h1>
+  {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
+  {% if obligatorio %}<p class="nota">Antes de continuar, reemplaza la contraseña temporal.</p>{% endif %}
+  <label>Contraseña actual<input type="password" name="actual" autocomplete="current-password" required></label>
+  <label>Contraseña nueva <span class="pista">Mínimo 12 caracteres</span><input type="password" name="nueva" autocomplete="new-password" minlength="12" required></label>
+  <label>Repite la contraseña nueva<input type="password" name="repetida" autocomplete="new-password" minlength="12" required></label>
   <button>Guardar</button>
   {% if not obligatorio %}<p><a href="/">Volver</a></p>{% endif %}
 </form>

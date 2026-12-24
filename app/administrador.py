@@ -13,13 +13,16 @@ from sqlalchemy.orm import Session
 
 from app.db import fabrica
 from app.models import Auditoria, Empresa, Membresia, Rol, Usuario
+from app.segundo_paso import quitar
 from app.seguridad import cifrar_clave, normalizar_correo
 
 # Sin caracteres que se confundan al copiarlos: 0/O, 1/l/I.
 ALFABETO = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 
-def dar_acceso(db: Session, *, nit: str, correo: str, nombre: str) -> str:
+def dar_acceso(
+    db: Session, *, nit: str, correo: str, nombre: str, quitar_segundo_paso: bool = False
+) -> str:
     empresa = db.scalar(select(Empresa).where(Empresa.nit == nit))
     if empresa is None:
         raise ValueError("No hay una empresa con ese NIT")
@@ -40,6 +43,8 @@ def dar_acceso(db: Session, *, nit: str, correo: str, nombre: str) -> str:
         usuario.version_sesion += 1
         usuario.intentos_fallidos = 0
         usuario.bloqueado_hasta = None
+        if quitar_segundo_paso:
+            quitar(usuario)
 
     membresia = db.get(Membresia, (empresa.id, usuario.id))
     if membresia is None:
@@ -49,7 +54,9 @@ def dar_acceso(db: Session, *, nit: str, correo: str, nombre: str) -> str:
     db.add(
         Auditoria(
             empresa_id=empresa.id, usuario_id=None, accion=accion, entidad="usuario",
-            entidad_id=str(usuario.id), detalle={"correo": correo, "rol": "administrador"},
+            entidad_id=str(usuario.id), detalle={
+                "correo": correo, "rol": "administrador", "quita_segundo_paso": quitar_segundo_paso
+            },
         )
     )  # fmt: skip
     db.commit()
@@ -61,10 +68,13 @@ def main() -> None:
     p.add_argument("--nit", required=True)
     p.add_argument("--correo", required=True)
     p.add_argument("--nombre", default="")
+    p.add_argument(
+        "--quitar-segundo-paso", action="store_true", help="si perdió el celular y los códigos"
+    )
     datos = p.parse_args()
     with fabrica()() as db:
         try:
-            clave = dar_acceso(db, nit=datos.nit, correo=datos.correo, nombre=datos.nombre)
+            clave = dar_acceso(db, **vars(datos))
         except ValueError as e:
             raise SystemExit(str(e)) from e
     print(f"Contraseña temporal: {clave}")

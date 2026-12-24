@@ -50,6 +50,22 @@ def normalizar_correo(correo: str) -> str:
     return correo
 
 
+def bloqueado(usuario: Usuario) -> bool:
+    return usuario.bloqueado_hasta is not None and usuario.bloqueado_hasta > datetime.now(UTC)
+
+
+def registrar_fallo(usuario: Usuario) -> None:
+    usuario.intentos_fallidos += 1
+    if usuario.intentos_fallidos >= MAX_INTENTOS:
+        usuario.bloqueado_hasta = datetime.now(UTC) + BLOQUEO
+        usuario.intentos_fallidos = 0
+
+
+def registrar_ingreso(usuario: Usuario) -> None:
+    usuario.intentos_fallidos = 0
+    usuario.bloqueado_hasta = None
+
+
 def autenticar(db: Session, correo: str, clave: str) -> Usuario | None:
     """Devuelve el usuario o None. Tras varios fallos bloquea la cuenta un rato."""
     usuario = db.scalar(
@@ -58,18 +74,16 @@ def autenticar(db: Session, correo: str, clave: str) -> Usuario | None:
     if usuario is None:
         verificar_clave(_HASH_FALSO, clave)
         return None
-    ahora = datetime.now(UTC)
-    if usuario.bloqueado_hasta and usuario.bloqueado_hasta > ahora:
+    if bloqueado(usuario):
         verificar_clave(_HASH_FALSO, clave)
         return None
     if not verificar_clave(usuario.clave_hash, clave):
-        usuario.intentos_fallidos += 1
-        if usuario.intentos_fallidos >= MAX_INTENTOS:
-            usuario.bloqueado_hasta = ahora + BLOQUEO
-            usuario.intentos_fallidos = 0
+        registrar_fallo(usuario)
         db.commit()
         return None
-    usuario.intentos_fallidos = 0
-    usuario.bloqueado_hasta = None
+    # Con segundo paso, los fallos solo se borran al completarlo. Si no, quien tenga la
+    # contraseña podría repetirla para probar códigos sin límite.
+    if not usuario.totp_activo:
+        registrar_ingreso(usuario)
     db.commit()
     return usuario

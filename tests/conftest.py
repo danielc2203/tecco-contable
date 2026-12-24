@@ -10,17 +10,19 @@ os.environ.update(
     COOKIE_SEGURA="false",
 )
 
+import pyotp
 import pytest
 from alembic import command
 from alembic.config import Config as ConfigAlembic
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, select, text
 
+from app import segundo_paso
 from app import servicios as s
 from app.config import config
 from app.db import fabrica
 from app.main import crear_app
-from app.models import Rol
+from app.models import Rol, Usuario
 
 CLAVE = "una-clave-de-prueba"
 
@@ -53,7 +55,19 @@ def nueva_empresa(db, nit="900123456-8", correo="daniel@ejemplo.co") -> s.Contex
     empresa, usuario = s.crear_empresa(
         db, nombre=f"Empresa {nit}", nit=nit, correo=correo, nombre_usuario="Daniel", clave=CLAVE
     )
+    segundo_paso.preparar(db, usuario)
+    usuario.totp_activo = True
+    db.commit()
     return s.Contexto(db, empresa, usuario, Rol.ADMINISTRADOR)
+
+
+def codigo_actual(correo: str) -> str:
+    """El código que mostraría el celular. Olvida el último usado para no esperar 30 segundos."""
+    with fabrica()() as db:
+        usuario = db.scalar(select(Usuario).where(Usuario.correo == correo))
+        usuario.totp_ultimo = None
+        db.commit()
+        return pyotp.TOTP(segundo_paso._secreto(usuario)).now()
 
 
 @pytest.fixture
@@ -76,7 +90,17 @@ class Navegador:
         return self.http.post(ruta, data={"csrf": csrf, **datos}, files=archivos)
 
     def ingresar(self, correo="daniel@ejemplo.co", clave=CLAVE):
-        return self.enviar("/ingresar", desde="/ingresar", correo=correo, clave=clave)
+        r = self.enviar("/ingresar", desde="/ingresar", correo=correo, clave=clave)
+        if r.url.path == "/ingresar/codigo":
+            r = self.enviar_codigo(codigo_actual(correo))
+        return r
+
+    def enviar_codigo(self, codigo):
+        return self.enviar("/ingresar/codigo", desde="/ingresar/codigo", codigo=codigo)
+
+    def activar_segundo_paso(self, correo):
+        self.ver("/segundo-paso")
+        return self.enviar("/segundo-paso", desde="/segundo-paso", codigo=codigo_actual(correo))
 
 
 @pytest.fixture

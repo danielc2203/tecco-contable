@@ -17,6 +17,7 @@ def test_da_acceso_temporal_y_lo_restablece(db, ctx):
     nav.ingresar("admin@ejemplo.co", segunda)
     nueva = "una-clave-propia-larga"
     nav.enviar("/clave", actual=segunda, nueva=nueva, repetida=nueva)
+    nav.activar_segundo_paso("admin@ejemplo.co")
     assert nav.ver("/equipo").status_code == 200
 
 

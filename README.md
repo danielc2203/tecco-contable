@@ -39,6 +39,7 @@ Para correrlo sin Docker, define `DATABASE_URL` en `.env`. Las pruebas usan
 - Cada dato pertenece a una empresa, y PostgreSQL rechaza enlaces entre empresas distintas.
 - Quien está obligado a facturar no puede entregar cuenta de cobro.
 - Una cuenta por pagar necesita aprobación antes de pagarse. Se puede exigir más de una persona.
+- El ingreso pide contraseña y un código del celular, sin excepción.
 - Los pagos y el historial no se editan ni se borran. Un error se corrige con un reverso.
 - Las retenciones guardan la tarifa del momento; un cambio posterior no altera lo registrado.
 - El dinero se guarda como decimal exacto. Las retenciones se redondean al peso.
@@ -53,9 +54,33 @@ Para correrlo sin Docker, define `DATABASE_URL` en `.env`. Las pruebas usan
 ## Dar o recuperar el acceso de un administrador
 
 `docker compose exec app python -m app.administrador --nit NIT --correo CORREO --nombre NOMBRE`
-imprime una contraseña temporal. El sistema obliga a cambiarla al entrar.
+imprime una contraseña temporal. El sistema obliga a cambiarla al entrar. Si la persona perdió el
+celular y sus códigos de recuperación, agrega `--quitar-segundo-paso`.
+
+## Copias de seguridad
+
+`despliegue/respaldo.sh` guarda la base, los soportes y el `.env` en `/var/backups/tecco-contable`
+y conserva 30 días. Para programarlo cada día, copia `tecco-contable-respaldo.service` y `.timer` a
+`/etc/systemd/system` y ejecuta `systemctl enable --now tecco-contable-respaldo.timer`.
+
+- `despliegue/probar-respaldo.sh ARCHIVO` lo restaura en una base temporal y cuenta lo que hay.
+- `despliegue/traer-respaldos.sh usuario@servidor` lo copia a un Mac, que conserva 90 días.
+
+El archivo contiene las claves del sistema: trátalo como una contraseña. Para restaurar en un
+servidor nuevo, con el código ya clonado:
+
+```bash
+tar -xzf contable-FECHA.tar.gz && mv env .env
+docker compose up -d --wait db
+docker compose exec -T db pg_restore -U contable -d contable --exit-on-error < base.dump
+docker compose up -d --build
+docker compose exec -T app tar -C /datos -xf - < soportes.tar
+```
+
+`SECRET_KEY` cifra el segundo paso. Si la cambias, hay que restablecer a cada persona con
+`--quitar-segundo-paso`.
 
 ## Antes de usarlo en producción
 
 - Publicarlo con HTTPS detrás de un proxy y con `COOKIE_SEGURA=true`.
-- Programar copias de seguridad de la base y de la carpeta de soportes, y probar restaurarlas.
+- Programar las copias de seguridad y probar que se restauran.

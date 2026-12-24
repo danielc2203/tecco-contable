@@ -21,6 +21,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false,
     func,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -105,6 +106,11 @@ class Usuario(Base):
     version_sesion: Mapped[int] = mapped_column(default=1)
     intentos_fallidos: Mapped[int] = mapped_column(default=0)
     bloqueado_hasta: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Segundo paso. El secreto va cifrado y los códigos de recuperación, resumidos.
+    totp_secreto: Mapped[str | None] = mapped_column(String(300))
+    totp_activo: Mapped[bool] = mapped_column(default=False, server_default=false())
+    totp_ultimo: Mapped[int | None]
+    codigos_recuperacion: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
 
 
 class Membresia(Base):

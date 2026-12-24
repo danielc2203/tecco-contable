@@ -32,9 +32,17 @@ jobs:
       PUERTO: 8080
     steps:
       - uses: actions/checkout@v4
+      - run: printf 'CLAVE_BD=%s\nSECRET_KEY=%s\nPUERTO=%s\n' "$CLAVE_BD" "$SECRET_KEY" "$PUERTO" > .env
       - run: docker compose up -d --build
       - name: La página de ingreso responde
         run: curl --fail --silent --show-error --output /dev/null --retry 20 --retry-delay 2 --retry-all-errors http://127.0.0.1:8080/ingresar
+      - name: El respaldo se puede restaurar
+        run: |
+          echo una-clave-de-prueba | docker compose exec -T app python -m app.demo
+          docker compose exec -T app sh -c 'echo prueba > /datos/soportes/prueba.txt'
+          archivo="$(despliegue/respaldo.sh "$RUNNER_TEMP/respaldos")"
+          despliegue/probar-respaldo.sh "$archivo" | tee resultado.txt
+          grep -q "1 empresa(s), 4 documento(s), 1 pago(s), 0 soporte(s) registrado(s) y 1 archivo" resultado.txt
       - name: Registros
         if: failure()
         run: docker compose logs

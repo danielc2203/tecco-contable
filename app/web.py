@@ -1,6 +1,7 @@
 """Rutas HTML. Leen el formulario, llaman a servicios y redirigen."""
 
 import secrets
+import time
 import uuid
 from datetime import date
 from typing import Annotated
@@ -12,6 +13,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
+from app import segundo_paso
 from app import servicios as s
 from app.config import config
 from app.db import sesion_db
@@ -57,6 +59,10 @@ class RequiereCambioClave(Exception):
     pass
 
 
+class RequiereSegundoPaso(Exception):
+    pass
+
+
 class TokenInvalido(Exception):
     pass
 
@@ -86,6 +92,8 @@ def contexto(
 ) -> s.Contexto:
     if usuario.debe_cambiar_clave:
         raise RequiereCambioClave
+    if not usuario.totp_activo:
+        raise RequiereSegundoPaso
     activas = db.scalars(
         select(Membresia)
         .where(Membresia.usuario_id == usuario.id, Membresia.activa)
@@ -147,6 +155,12 @@ def _uuid(texto: str) -> uuid.UUID:
 
 # ---------- Ingreso ----------
 
+MINUTOS_PARA_EL_CODIGO = 10
+ERROR_CODIGO = (
+    "El código no es correcto o ya se usó. Espera el siguiente. Tras 5 intentos fallidos "
+    "la cuenta se bloquea 15 minutos."
+)
+
 
 @router.get("/ingresar")
 def ver_ingreso(request: Request):
@@ -168,8 +182,97 @@ def ingresar(
             correo=correo,
         )
     request.session.clear()
+    if usuario.totp_activo:
+        request.session["pendiente"] = [usuario.id, usuario.version_sesion, int(time.time())]
+        return ir(request, "/ingresar/codigo")
     request.session.update(usuario=usuario.id, version=usuario.version_sesion)
     return ir(request, "/")
+
+
+def usuario_pendiente(request: Request, db: DB) -> Usuario:
+    """Quien ya escribió bien la contraseña, pero todavía no el código."""
+    id_, version, desde = request.session.get("pendiente", (0, 0, 0))
+    usuario = db.get(Usuario, id_)
+    if (
+        usuario is None
+        or usuario.version_sesion != version
+        or time.time() - desde > MINUTOS_PARA_EL_CODIGO * 60
+    ):
+        raise RequiereIngreso
+    return usuario
+
+
+@router.get("/ingresar/codigo")
+def ver_codigo(request: Request, usuario: Annotated[Usuario, Depends(usuario_pendiente)]):
+    return pagina(request, "codigo.html")
+
+
+@router.post("/ingresar/codigo", dependencies=[CSRF])
+def ingresar_codigo(
+    request: Request,
+    db: DB,
+    usuario: Annotated[Usuario, Depends(usuario_pendiente)],
+    codigo: Annotated[str, Form()],
+):
+    if not segundo_paso.verificar(db, usuario, codigo):
+        return pagina(request, "codigo.html", estado=401, error=ERROR_CODIGO)
+    request.session.clear()
+    request.session.update(usuario=usuario.id, version=usuario.version_sesion)
+    return ir(request, "/")
+
+
+@router.get("/segundo-paso")
+def ver_segundo_paso(
+    request: Request, db: DB, usuario: Annotated[Usuario, Depends(usuario_actual)]
+):
+    return _pagina_segundo_paso(request, db, usuario)
+
+
+def _pagina_segundo_paso(request: Request, db: Session, usuario: Usuario, **datos):
+    if usuario.debe_cambiar_clave:
+        raise RequiereCambioClave
+    if usuario.totp_activo:
+        return pagina(
+            request, "segundo_paso.html", activo=True,
+            restantes=len(usuario.codigos_recuperacion), **datos,
+        )  # fmt: skip
+    qr, secreto = segundo_paso.preparar(db, usuario)
+    return pagina(request, "segundo_paso.html", qr=qr, secreto=secreto, **datos)
+
+
+@router.post("/segundo-paso", dependencies=[CSRF])
+def activar_segundo_paso(
+    request: Request,
+    db: DB,
+    usuario: Annotated[Usuario, Depends(usuario_actual)],
+    codigo: Annotated[str, Form()],
+):
+    if usuario.debe_cambiar_clave:
+        raise RequiereCambioClave
+    if usuario.totp_activo:
+        return ir(request, "/segundo-paso")
+    codigos = segundo_paso.activar(db, usuario, codigo)
+    if codigos is None:
+        return _pagina_segundo_paso(
+            request, db, usuario, estado=422,
+            error="El código no es correcto. Espera el siguiente y revisa la hora del celular.",
+        )  # fmt: skip
+    request.session["version"] = usuario.version_sesion
+    return pagina(request, "segundo_paso.html", codigos=codigos)
+
+
+@router.post("/segundo-paso/cambiar", dependencies=[CSRF])
+def cambiar_celular(
+    request: Request,
+    db: DB,
+    usuario: Annotated[Usuario, Depends(usuario_actual)],
+    codigo: Annotated[str, Form()],
+):
+    if usuario.totp_activo:
+        if not segundo_paso.cambiar_celular(db, usuario, codigo):
+            return _pagina_segundo_paso(request, db, usuario, estado=422, error=ERROR_CODIGO)
+        request.session["version"] = usuario.version_sesion
+    return ir(request, "/segundo-paso")
 
 
 @router.post("/salir", dependencies=[CSRF])

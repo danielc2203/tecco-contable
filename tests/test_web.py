@@ -112,6 +112,8 @@ def test_usuario_nuevo_cambia_la_clave_y_pierde_acceso_al_retirarlo(m):
     otra_sesion.ingresar("ana@ejemplo.co")
     nueva = "otra-clave-mas-larga"
     nav.enviar("/clave", actual=CLAVE, nueva=nueva, repetida=nueva)
+    assert nav.ver("/").url.path == "/segundo-paso"
+    nav.activar_segundo_paso("ana@ejemplo.co")
     assert nav.ver("/").url.path == "/"
     assert otra_sesion.ver("/").url.path == "/ingresar"
     assert nav.ver("/equipo").status_code == 403

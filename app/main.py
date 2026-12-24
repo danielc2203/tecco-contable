@@ -48,6 +48,10 @@ def crear_app() -> FastAPI:
     def _(request: Request, exc):
         return RedirectResponse("/clave", status_code=303)
 
+    @app.exception_handler(web.RequiereSegundoPaso)
+    def _(request: Request, exc):
+        return RedirectResponse("/segundo-paso", status_code=303)
+
     @app.exception_handler(web.TokenInvalido)
     def _(request: Request, exc):
         return mensaje(

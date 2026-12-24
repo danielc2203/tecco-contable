@@ -83,6 +83,15 @@ details[open] summary { margin-bottom: 12px; }
 .portada { background: var(--tinta) url(simbolo-claro.png) no-repeat center 46% / auto 62%; display: flex; align-items: flex-end; padding: 40px 48px; }
 .portada p { margin: 0; color: #fff; font-size: 30px; font-weight: 700; line-height: 1; border-left: 5px solid var(--naranja); padding: 4px 0 4px 14px; }
 
+.puerta p { margin-bottom: 0; }
+.codigo { font-size: 20px; letter-spacing: .12em; font-variant-numeric: tabular-nums; }
+.pasos { padding-left: 20px; }
+.pasos li + li { margin-top: 14px; }
+.pasos label { font-size: inherit; font-weight: 400; }
+.qr svg { display: block; width: 190px; height: 190px; margin: 8px 0; border: 1px solid var(--linea); border-radius: 8px; }
+.codigos { list-style: none; padding: 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; background: var(--fondo); border-radius: 8px; font: 600 16px ui-monospace, monospace; }
+code { font: 14px ui-monospace, monospace; overflow-wrap: anywhere; }
+
 @media (max-width: 860px) {
   .entrada { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
   .portada { order: -1; height: 132px; padding: 20px 24px; align-items: center; background-position: right 20px center; background-size: auto 104px; }

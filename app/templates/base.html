@@ -30,6 +30,7 @@
       {% else %}<div>{{ ctx.empresa.nombre }}</div>{% endif %}
       <div>{{ ctx.usuario.nombre }}<br>{{ ctx.rol.value|capitalize }}</div>
       <div><a href="/clave">Cambiar contraseña</a></div>
+      <div><a href="/segundo-paso">Segundo paso</a></div>
       <form method="post" action="/salir">{{ oculto(csrf) }}<button class="enlace">Salir</button></form>
     </div>
   </nav>

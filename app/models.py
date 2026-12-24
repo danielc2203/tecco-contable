@@ -17,6 +17,7 @@ from sqlalchemy import (
     ForeignKey,
     ForeignKeyConstraint,
     Index,
+    LargeBinary,
     Numeric,
     String,
     Text,
@@ -27,6 +28,8 @@ from sqlalchemy import (
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 Dinero = Numeric(18, 2)
+# Número de un documento programado mientras llega el del proveedor.
+PROVISIONAL = "PROV-"
 
 
 class Base(DeclarativeBase):
@@ -88,9 +91,12 @@ class Empresa(Base):
     nit: Mapped[str] = mapped_column(String(20), unique=True)
     aprobaciones_requeridas: Mapped[int] = mapped_column(default=1)
     ultimo_radicado: Mapped[int] = mapped_column(default=0)
+    # Parte de cada venta cobrada que se aparta. Sin definir, no se aparta nada.
+    reserva_porcentaje: Mapped[Decimal | None] = mapped_column(Numeric(7, 4))
 
     __table_args__ = (
         CheckConstraint("aprobaciones_requeridas BETWEEN 1 AND 5", name="ck_empresas_aprobaciones"),
+        CheckConstraint("reserva_porcentaje BETWEEN 0 AND 100", name="ck_empresas_reserva"),
     )
 
 
@@ -154,6 +160,8 @@ class Concepto(Base):
     nombre: Mapped[str] = mapped_column(String(120))
     cuenta: Mapped[str] = mapped_column(String(20), default="")
     activo: Mapped[bool] = mapped_column(default=True)
+    # Solo para bancos y caja: lo que había antes del primer movimiento registrado.
+    saldo_inicial: Mapped[Decimal] = mapped_column(Dinero, default=Decimal(0), server_default="0")
 
     __table_args__ = (
         UniqueConstraint("empresa_id", "id"),
@@ -183,6 +191,35 @@ class TarifaRetencion(Base):
     )
 
 
+class Contrato(Base):
+    """Contrato con un cliente. Agrupa lo que se factura, lo que cuesta y lo que se reserva."""
+
+    __tablename__ = "contratos"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    empresa_id: Mapped[int] = mapped_column(ForeignKey("empresas.id"))
+    tercero_id: Mapped[int]
+    numero: Mapped[str] = mapped_column(String(60))
+    objeto: Mapped[str] = mapped_column(Text)
+    valor: Mapped[Decimal] = mapped_column(Dinero)
+    inicio: Mapped[date]
+    fin: Mapped[date]
+    # Vacío: usa el porcentaje general de la empresa.
+    reserva_porcentaje: Mapped[Decimal | None] = mapped_column(Numeric(7, 4))
+    activo: Mapped[bool] = mapped_column(default=True)
+
+    tercero: Mapped[Tercero] = relationship(viewonly=True)
+
+    __table_args__ = (
+        UniqueConstraint("empresa_id", "id"),
+        UniqueConstraint("empresa_id", "tercero_id", "numero"),
+        ForeignKeyConstraint(["empresa_id", "tercero_id"], ["terceros.empresa_id", "terceros.id"]),
+        CheckConstraint("valor > 0", name="ck_contratos_valor"),
+        CheckConstraint("fin >= inicio", name="ck_contratos_fechas"),
+        CheckConstraint("reserva_porcentaje BETWEEN 0 AND 100", name="ck_contratos_reserva"),
+    )
+
+
 class Documento(Base):
     __tablename__ = "documentos"
 
@@ -196,6 +233,7 @@ class Documento(Base):
     estado: Mapped[Estado] = mapped_column(enum_texto(Estado))
     tercero_id: Mapped[int]
     concepto_id: Mapped[int]
+    contrato_id: Mapped[int | None]
     numero: Mapped[str] = mapped_column(String(40))
     descripcion: Mapped[str] = mapped_column(Text)
     fecha: Mapped[date]
@@ -205,12 +243,18 @@ class Documento(Base):
     total_retenciones: Mapped[Decimal] = mapped_column(Dinero)
     neto: Mapped[Decimal] = mapped_column(Dinero)
     documento_soporte: Mapped[str] = mapped_column(String(40), default="")
+    # Día en que se confirmó en la DIAN el recibo de una factura a crédito y de lo comprado.
+    recibo_confirmado: Mapped[date | None]
+    # Lo registró una tarea, no una persona.
+    automatico: Mapped[bool] = mapped_column(default=False, server_default=false())
     motivo: Mapped[str] = mapped_column(Text, default="")
     creado_por: Mapped[int] = mapped_column(ForeignKey("usuarios.id"))
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     tercero: Mapped[Tercero] = relationship(viewonly=True)
     concepto: Mapped[Concepto] = relationship(viewonly=True)
+    contrato: Mapped[Contrato | None] = relationship(viewonly=True)
+    factura: Mapped["FacturaElectronica | None"] = relationship(viewonly=True)
     retenciones: Mapped[list["Retencion"]] = relationship(
         cascade="all, delete-orphan", order_by="Retencion.id"
     )
@@ -227,6 +271,9 @@ class Documento(Base):
         ForeignKeyConstraint(["empresa_id", "tercero_id"], ["terceros.empresa_id", "terceros.id"]),
         ForeignKeyConstraint(
             ["empresa_id", "concepto_id"], ["conceptos.empresa_id", "conceptos.id"]
+        ),
+        ForeignKeyConstraint(
+            ["empresa_id", "contrato_id"], ["contratos.empresa_id", "contratos.id"]
         ),
         CheckConstraint("subtotal > 0 AND iva >= 0 AND neto > 0", name="ck_documentos_valores"),
         CheckConstraint("neto = subtotal + iva - total_retenciones", name="ck_documentos_neto"),
@@ -271,6 +318,19 @@ class Documento(Base):
             and self.estado in (Estado.RADICADA, Estado.APROBADA)
             and not self.documento_soporte
         )
+
+    @property
+    def falta_confirmar_recibo(self) -> bool:
+        return (
+            self.tipo == TipoDocumento.FACTURA_RECIBIDA
+            and self.estado in (Estado.RADICADA, Estado.APROBADA)
+            and self.vence > self.fecha
+            and self.recibo_confirmado is None
+        )
+
+    @property
+    def provisional(self) -> bool:
+        return self.numero.startswith(PROVISIONAL)
 
 
 class Retencion(Base):
@@ -340,6 +400,7 @@ class Pago(Base):
     banco: Mapped[Concepto] = relationship(viewonly=True)
 
     __table_args__ = (
+        UniqueConstraint("empresa_id", "id"),
         UniqueConstraint("empresa_id", "ficha"),
         ForeignKeyConstraint(
             ["empresa_id", "documento_id"], ["documentos.empresa_id", "documentos.id"]
@@ -387,3 +448,174 @@ class Auditoria(Base):
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     usuario: Mapped[Usuario | None] = relationship()
+
+
+class FacturaElectronica(Base):
+    """XML recibido de la DIAN. Queda en la bandeja hasta que se registra como documento."""
+
+    __tablename__ = "facturas_electronicas"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    empresa_id: Mapped[int] = mapped_column(ForeignKey("empresas.id"))
+    cufe: Mapped[str] = mapped_column(String(96))
+    tipo: Mapped[TipoDocumento] = mapped_column(enum_texto(TipoDocumento))
+    numero: Mapped[str] = mapped_column(String(40))
+    tipo_identificacion: Mapped[str] = mapped_column(String(10))
+    identificacion: Mapped[str] = mapped_column(String(20))
+    nombre: Mapped[str] = mapped_column(String(200))
+    correo: Mapped[str] = mapped_column(String(254), default="")
+    descripcion: Mapped[str] = mapped_column(Text)
+    fecha: Mapped[date]
+    vence: Mapped[date]
+    subtotal: Mapped[Decimal] = mapped_column(Dinero)
+    iva: Mapped[Decimal] = mapped_column(Dinero)
+    # Parte del subtotal que no es la suma de las líneas: impoconsumo, cargos o descuentos.
+    otros: Mapped[Decimal] = mapped_column(Dinero, default=Decimal(0))
+    nota: Mapped[str] = mapped_column(Text, default="")
+    descartada: Mapped[bool] = mapped_column(default=False)
+    documento_id: Mapped[int | None] = mapped_column(unique=True)
+    xml: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    pdf: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
+    tiene_pdf: Mapped[bool] = mapped_column(default=False)
+    creado_por: Mapped[int] = mapped_column(ForeignKey("usuarios.id"))
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    documento: Mapped[Documento | None] = relationship(viewonly=True)
+
+    __table_args__ = (
+        UniqueConstraint("empresa_id", "cufe"),
+        ForeignKeyConstraint(
+            ["empresa_id", "documento_id"], ["documentos.empresa_id", "documentos.id"]
+        ),
+    )
+
+    @property
+    def situacion(self) -> str:
+        if self.documento and self.documento.estado in (Estado.RADICADA, Estado.APROBADA):
+            return "registrada"
+        return "descartada" if self.descartada else "pendiente"
+
+
+class Extracto(Base):
+    __tablename__ = "extractos"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    empresa_id: Mapped[int] = mapped_column(ForeignKey("empresas.id"))
+    banco_id: Mapped[int]
+    nombre: Mapped[str] = mapped_column(String(200))
+    creado_por: Mapped[int] = mapped_column(ForeignKey("usuarios.id"))
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    banco: Mapped[Concepto] = relationship(viewonly=True)
+    movimientos: Mapped[list["MovimientoBanco"]] = relationship(viewonly=True)
+
+    __table_args__ = (
+        UniqueConstraint("empresa_id", "id"),
+        ForeignKeyConstraint(["empresa_id", "banco_id"], ["conceptos.empresa_id", "conceptos.id"]),
+    )
+
+
+class MovimientoBanco(Base):
+    """Una línea del extracto. Se concilia con un pago o se explica con un motivo."""
+
+    __tablename__ = "movimientos_banco"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    empresa_id: Mapped[int]
+    extracto_id: Mapped[int]
+    banco_id: Mapped[int]
+    fecha: Mapped[date]
+    descripcion: Mapped[str] = mapped_column(String(300))
+    referencia: Mapped[str] = mapped_column(String(80), default="")
+    # Positivo si entró dinero, negativo si salió.
+    valor: Mapped[Decimal] = mapped_column(Dinero)
+    huella: Mapped[str] = mapped_column(String(64))
+    pago_id: Mapped[int | None] = mapped_column(unique=True)
+    motivo: Mapped[str] = mapped_column(String(300), default="")
+
+    banco: Mapped[Concepto] = relationship(viewonly=True)
+    pago: Mapped[Pago | None] = relationship(viewonly=True)
+
+    __table_args__ = (
+        UniqueConstraint("empresa_id", "banco_id", "huella"),
+        ForeignKeyConstraint(
+            ["empresa_id", "extracto_id"], ["extractos.empresa_id", "extractos.id"]
+        ),
+        ForeignKeyConstraint(["empresa_id", "banco_id"], ["conceptos.empresa_id", "conceptos.id"]),
+        ForeignKeyConstraint(["empresa_id", "pago_id"], ["pagos.empresa_id", "pagos.id"]),
+        CheckConstraint("valor <> 0", name="ck_movimientos_valor"),
+        CheckConstraint("pago_id IS NULL OR motivo = ''", name="ck_movimientos_cierre"),
+    )
+
+
+class MovimientoReserva(Base):
+    """Libro de la reserva. Igual que los pagos, no se edita ni se borra."""
+
+    __tablename__ = "movimientos_reserva"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    empresa_id: Mapped[int] = mapped_column(ForeignKey("empresas.id"))
+    contrato_id: Mapped[int | None]
+    pago_id: Mapped[int | None] = mapped_column(unique=True)
+    valor: Mapped[Decimal] = mapped_column(Dinero)
+    motivo: Mapped[str] = mapped_column(String(300))
+    creado_por: Mapped[int] = mapped_column(ForeignKey("usuarios.id"))
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    contrato: Mapped[Contrato | None] = relationship(viewonly=True)
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["empresa_id", "contrato_id"], ["contratos.empresa_id", "contratos.id"]
+        ),
+        ForeignKeyConstraint(["empresa_id", "pago_id"], ["pagos.empresa_id", "pagos.id"]),
+        CheckConstraint("valor <> 0", name="ck_reserva_valor"),
+    )
+
+
+class Programado(Base):
+    """Cuenta por pagar que se repite cada mes. La tarea diaria la registra sin aprobarla."""
+
+    __tablename__ = "programados"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    empresa_id: Mapped[int] = mapped_column(ForeignKey("empresas.id"))
+    tipo: Mapped[TipoDocumento] = mapped_column(enum_texto(TipoDocumento))
+    tercero_id: Mapped[int]
+    concepto_id: Mapped[int]
+    descripcion: Mapped[str] = mapped_column(String(300))
+    subtotal: Mapped[Decimal] = mapped_column(Dinero)
+    iva: Mapped[Decimal] = mapped_column(Dinero)
+    dia: Mapped[int]
+    plazo: Mapped[int] = mapped_column(default=0)
+    desde: Mapped[date]
+    hasta: Mapped[date | None]
+    activo: Mapped[bool] = mapped_column(default=True)
+    error: Mapped[str] = mapped_column(Text, default="")
+    creado_por: Mapped[int] = mapped_column(ForeignKey("usuarios.id"))
+
+    tercero: Mapped[Tercero] = relationship(viewonly=True)
+    concepto: Mapped[Concepto] = relationship(viewonly=True)
+
+    __table_args__ = (
+        ForeignKeyConstraint(["empresa_id", "tercero_id"], ["terceros.empresa_id", "terceros.id"]),
+        ForeignKeyConstraint(
+            ["empresa_id", "concepto_id"], ["conceptos.empresa_id", "conceptos.id"]
+        ),
+        # Hasta el 28 para que exista en todos los meses.
+        CheckConstraint("dia BETWEEN 1 AND 28", name="ck_programados_dia"),
+        CheckConstraint("plazo BETWEEN 0 AND 180", name="ck_programados_plazo"),
+        CheckConstraint("subtotal > 0 AND iva >= 0", name="ck_programados_valores"),
+    )
+
+
+class Obligacion(Base):
+    """Fecha del calendario tributario o legal. La escribe el contador."""
+
+    __tablename__ = "obligaciones"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    empresa_id: Mapped[int] = mapped_column(ForeignKey("empresas.id"))
+    nombre: Mapped[str] = mapped_column(String(160))
+    vence: Mapped[date]
+    cumplida: Mapped[date | None]

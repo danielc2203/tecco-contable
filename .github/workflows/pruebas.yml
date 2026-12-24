@@ -24,6 +24,10 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run pytest -q
+      - name: Dependencias sin fallas de seguridad conocidas
+        run: |
+          uv export --frozen --no-dev --no-hashes -q > /tmp/requisitos.txt
+          uvx pip-audit -r /tmp/requisitos.txt --no-deps --disable-pip
   contenedor:
     runs-on: ubuntu-latest
     env:
@@ -43,6 +47,10 @@ jobs:
           archivo="$(despliegue/respaldo.sh "$RUNNER_TEMP/respaldos")"
           despliegue/probar-respaldo.sh "$archivo" | tee resultado.txt
           grep -q "1 empresa(s), 4 documento(s), 1 pago(s), 0 soporte(s) registrado(s) y 1 archivo" resultado.txt
+      - name: La tarea de las cuentas programadas está corriendo
+        run: |
+          docker compose exec -T tareas python -m app.tareas --una-vez
+          test -z "$(docker compose logs tareas | grep -i -E 'error|traceback')"
       - name: Registros
         if: failure()
         run: docker compose logs

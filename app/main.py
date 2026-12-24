@@ -2,10 +2,11 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy.exc import DataError
 from starlette.exceptions import HTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
-from app import servicios, web
+from app import servicios, web, web_automatizacion
 from app.config import config
 
 
@@ -22,6 +23,7 @@ def crear_app() -> FastAPI:
     )
     app.mount("/static", StaticFiles(directory="app/static"), name="static")
     app.include_router(web.router)
+    app.include_router(web_automatizacion.router)
 
     @app.middleware("http")
     async def cabeceras(request: Request, siguiente):
@@ -68,6 +70,12 @@ def crear_app() -> FastAPI:
     def _(request: Request, exc):
         return mensaje(request, 404, "No encontrado", "Ese registro no existe en esta empresa.")
 
+    @app.exception_handler(servicios.ErrorNegocio)
+    def _(request: Request, exc):
+        return mensaje(request, 422, "Datos no válidos", str(exc) or "Revisa el formulario.")
+
+    # DataError: un número o un carácter que PostgreSQL no admite.
+    @app.exception_handler(DataError)
     @app.exception_handler(RequestValidationError)
     def _(request: Request, exc):
         return mensaje(request, 422, "Datos no válidos", "Revisa el formulario e intenta de nuevo.")

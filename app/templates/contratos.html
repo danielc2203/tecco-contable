@@ -1,0 +1,30 @@
+{% extends 'base.html' %}{% from 'macros.html' import oculto %}
+{% block titulo %}Contratos y reserva{% endblock %}
+{% block contenido %}
+{% set registra = puede(ctx.rol, 'registrar') %}{% set administra = puede(ctx.rol, 'administrar') %}
+<div class="titulo"><h1>Contratos y reserva</h1></div>
+<section class="tarjeta"><h2>Contratos</h2>
+{% if lista %}<div class="tabla"><table><thead><tr><th>Contrato</th><th>Termina</th><th class="num">Valor</th><th class="num">Facturado</th><th class="num">Costos</th><th class="num">Resultado</th><th class="num">Reservado</th></tr></thead><tbody>
+  {% for b in lista %}<tr><td><a href="/contratos/{{ b.contrato.id }}">{{ b.contrato.numero }}</a>{% if not b.contrato.activo %} <span class="estado">Cerrado</span>{% endif %}<br><span class="suave pequeno">{{ b.contrato.tercero.nombre }}</span></td><td>{{ b.contrato.fin }}</td><td class="num">{{ b.contrato.valor|pesos }}</td><td class="num">{{ b.facturado|pesos }}</td><td class="num">{{ b.costos|pesos }}</td><td class="num">{{ b.resultado|pesos }}</td><td class="num">{{ b.reservado|pesos }}</td></tr>{% endfor %}
+</tbody></table></div><p class="pista">Valores antes de IVA.</p>{% else %}<p class="suave">Todavía no hay contratos.</p>{% endif %}</section>
+{% if registra and terceros %}<section class="tarjeta"><details {% if editando or v %}open{% endif %}><summary>{{ 'Editar ' + editando.numero if editando else 'Agregar contrato' }}</summary>
+<form method="post" action="/contratos">{{ oculto(csrf) }}{% if editando %}<input type="hidden" name="id" value="{{ editando.id }}">{% endif %}
+  <div class="campos">
+    <label>Cliente<select name="tercero_id" required><option value="">Escoge</option>{% for t in terceros %}<option value="{{ t.id }}" {% if t.id|string == v.tercero_id %}selected{% endif %}>{{ t.nombre }}</option>{% endfor %}</select></label>
+    <label>Número<input name="numero" value="{{ v.numero }}" maxlength="60" required></label>
+    <label class="ancho">Objeto<textarea name="objeto" rows="2" maxlength="2000" required>{{ v.objeto }}</textarea></label>
+    <label>Valor antes de IVA<input name="valor" value="{{ v.valor }}" inputmode="decimal" required></label>
+    <label>Reserva de este contrato, % <span class="pista">Vacío usa la general</span><input name="reserva" value="{{ v.reserva }}" inputmode="decimal" {% if not administra %}readonly{% endif %}></label>
+    <label>Empieza<input type="date" name="inicio" value="{{ v.inicio }}" required></label>
+    <label>Termina<input type="date" name="fin" value="{{ v.fin }}" required></label>
+    <label class="opcion ancho"><input type="checkbox" name="activo" value="true" {% if not v or v.activo %}checked{% endif %}>Activo</label>
+  </div><div class="acciones"><button>Guardar contrato</button>{% if editando %}<a class="boton secundario" href="/contratos">Cancelar</a>{% endif %}</div></form></details></section>
+{% elif registra %}<p class="tarjeta">Para agregar un contrato, crea primero el cliente en <a href="/terceros">Terceros</a>.</p>{% endif %}
+<section class="tarjeta apilado"><h2>Reserva de la empresa</h2>
+  <div class="cifra">{{ saldo|pesos }}</div>
+  <p>{% if ctx.empresa.reserva_porcentaje is none %}Todavía no se aparta nada: falta definir el porcentaje general.{% elif not ctx.empresa.reserva_porcentaje %}No se aparta nada, salvo en los contratos que tengan su propio porcentaje.{% else %}De cada cobro se aparta el {{ ctx.empresa.reserva_porcentaje|porcentaje }} de la venta sin IVA.{% endif %} <span class="suave">Es un control: el dinero sigue en la cuenta del banco.</span></p>
+  {% if administra %}<details><summary>Cambiar el porcentaje general</summary><form class="apilado angosto" method="post" action="/reserva/porcentaje">{{ oculto(csrf) }}<label>Porcentaje <span class="pista">Vacío o 0 no aparta nada. Lo ya apartado no cambia</span><input name="reserva" inputmode="decimal"></label><button>Guardar</button></form></details>
+  <details><summary>Usar o aumentar la reserva</summary><form class="apilado angosto" method="post" action="/reserva/movimientos">{{ oculto(csrf) }}<label>Movimiento<select name="accion" required><option value="">Escoge</option><option value="usar">Usar parte de la reserva</option><option value="aumentar">Aumentar la reserva</option></select></label><label>Valor<input name="valor" inputmode="decimal" required></label><label>Motivo<input name="motivo" maxlength="300" required></label><button>Guardar</button></form></details>{% endif %}
+  {% if movimientos %}<div class="tabla"><table><thead><tr><th>Fecha</th><th>Motivo</th><th>Contrato</th><th class="num">Valor</th></tr></thead><tbody>{% for m in movimientos %}<tr><td>{{ m.creado_en|momento }}</td><td>{{ m.motivo }}</td><td>{{ m.contrato.numero if m.contrato else '' }}</td><td class="num">{{ m.valor|pesos }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+</section>
+{% endblock %}

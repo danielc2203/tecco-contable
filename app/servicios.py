@@ -4,7 +4,7 @@ import hashlib
 import re
 import uuid
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -12,18 +12,24 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
-from app.dinero import calcular_retencion, pesos
+from app.dinero import calcular_retencion, pesos, porcentaje
 from app.models import (
     Aprobacion,
     Auditoria,
     BaseRetencion,
     Clase,
     Concepto,
+    Contrato,
     Documento,
     Empresa,
     Estado,
+    FacturaElectronica,
     Membresia,
+    MovimientoBanco,
+    MovimientoReserva,
+    Obligacion,
     Pago,
+    Programado,
     Retencion,
     Rol,
     Soporte,
@@ -63,6 +69,8 @@ class Contexto:
     empresa: Empresa
     usuario: Usuario
     rol: Rol
+    # Lo hace una tarea: el historial no se lo atribuye a la persona.
+    automatico: bool = False
 
     def exigir(self, permiso: str) -> None:
         if not puede(self.rol, permiso):
@@ -84,7 +92,7 @@ class Contexto:
         self.db.add(
             Auditoria(
                 empresa_id=self.empresa.id,
-                usuario_id=self.usuario.id,
+                usuario_id=None if self.automatico else self.usuario.id,
                 accion=accion,
                 entidad=entidad,
                 entidad_id=str(entidad_id),
@@ -180,7 +188,14 @@ def guardar_tercero(
 
 
 def guardar_concepto(
-    ctx: Contexto, *, id_: int | None, tipo: TipoConcepto, nombre: str, cuenta: str, activo: bool
+    ctx: Contexto,
+    *,
+    id_: int | None,
+    tipo: TipoConcepto,
+    nombre: str,
+    cuenta: str,
+    activo: bool,
+    saldo_inicial: Decimal | None = None,
 ) -> Concepto:
     ctx.exigir("parametrizar")
     cuenta = cuenta.strip()
@@ -201,6 +216,8 @@ def guardar_concepto(
     ):
         raise ErrorNegocio("Ya existe un concepto con ese nombre")
     concepto.nombre, concepto.cuenta, concepto.activo = nombre, cuenta, activo
+    if saldo_inicial is not None and concepto.tipo == TipoConcepto.BANCO:
+        concepto.saldo_inicial = saldo_inicial
     ctx.db.add(concepto)
     ctx.db.flush()
     ctx.auditar(
@@ -210,6 +227,7 @@ def guardar_concepto(
         nombre=nombre,
         cuenta=cuenta,
         activo=activo,
+        saldo_inicial=concepto.saldo_inicial or 0,
     )
     ctx.db.commit()
     return concepto
@@ -274,6 +292,9 @@ class DatosDocumento:
     subtotal: Decimal
     iva: Decimal
     tarifas: list[int] = field(default_factory=list)
+    contrato_id: int | None = None
+    # Factura electrónica de la bandeja que este documento registra.
+    factura_id: int | None = None
 
 
 def guardar_documento(
@@ -308,6 +329,9 @@ def guardar_documento(
         raise ErrorNegocio("La fecha del documento no puede ser futura")
     numero = _texto(datos.numero, "el número del documento", 40)
     descripcion = _texto(datos.descripcion, "la descripción", 2000)
+    contrato = ctx.obtener(Contrato, datos.contrato_id) if datos.contrato_id else None
+    if contrato and clase == Clase.POR_COBRAR and contrato.tercero_id != tercero.id:
+        raise ErrorNegocio(f"El contrato {contrato.numero} es de otro cliente")
 
     # Serializa los radicados de la empresa: consecutivo sin huecos ni repetidos.
     empresa = ctx.db.scalar(
@@ -345,15 +369,38 @@ def guardar_documento(
             raise ErrorNegocio("Solo se corrigen documentos sin aprobar")
         if documento.clase != clase:
             raise ErrorNegocio("No se puede cambiar una cuenta por pagar en una por cobrar")
+        if documento.factura and datos.factura_id not in (None, documento.factura.id):
+            raise ErrorNegocio("Este documento ya tiene otra factura electrónica")
         # Lo aprobado era otro contenido: quien aprobó debe volver a mirarlo.
         documento.aprobaciones.clear()
         documento.retenciones.clear()
         ctx.db.flush()
 
+    factura = None
+    if datos.factura_id:
+        factura = ctx.obtener(FacturaElectronica, datos.factura_id, bloquear=True)
+        if factura.situacion == "registrada" and factura.documento_id != documento.id:
+            raise ErrorNegocio(f"Esa factura ya está registrada en {factura.documento.codigo}")
+    elif documento_id:
+        factura = documento.factura
+    if factura and (
+        factura.tipo != datos.tipo
+        or factura.numero != numero
+        or factura.fecha != datos.fecha
+        or (factura.tipo_identificacion, factura.identificacion)
+        != (tercero.tipo_identificacion, tercero.identificacion)
+        or factura.subtotal + factura.iva != datos.subtotal + datos.iva
+    ):
+        raise ErrorNegocio(
+            "El tercero, el número, la fecha y el total deben ser los de la factura electrónica"
+        )
+
     retenciones = _calcular_retenciones(ctx, datos)
     documento.tipo = datos.tipo
     documento.tercero_id = tercero.id
     documento.concepto_id = concepto.id
+    documento.contrato_id = datos.contrato_id
+    documento.automatico = ctx.automatico
     documento.numero = numero
     documento.descripcion = descripcion
     documento.fecha = datos.fecha
@@ -367,6 +414,8 @@ def guardar_documento(
         raise ErrorNegocio("Las retenciones superan el valor del documento")
     ctx.db.add(documento)
     ctx.db.flush()
+    if factura:
+        factura.documento_id, factura.descartada = documento.id, False
     ctx.auditar(
         "corregir" if documento_id else "radicar",
         "documento",
@@ -418,6 +467,11 @@ def aprobar(ctx: Contexto, documento_id: int) -> Documento:
         raise ErrorNegocio("Este documento ya no está pendiente de aprobación")
     if any(a.usuario_id == ctx.usuario.id for a in documento.aprobaciones):
         raise ErrorNegocio("Ya lo aprobaste. Falta la aprobación de otra persona")
+    if documento.provisional:
+        raise ErrorNegocio(
+            "Es una cuenta programada. Antes de aprobar, corrige los datos con el número "
+            "del documento que entregó el proveedor"
+        )
     documento.aprobaciones.append(Aprobacion(empresa_id=ctx.empresa.id, usuario_id=ctx.usuario.id))
     if len(documento.aprobaciones) >= ctx.empresa.aprobaciones_requeridas:
         documento.estado = Estado.APROBADA
@@ -484,6 +538,19 @@ def registrar_documento_soporte(ctx: Contexto, documento_id: int, numero: str) -
     ctx.db.commit()
 
 
+def confirmar_recibo(ctx: Contexto, documento_id: int, fecha: date) -> None:
+    """Anota que ya se enviaron a la DIAN el acuse de la factura y el recibo de lo comprado."""
+    ctx.exigir("registrar")
+    documento = ctx.obtener(Documento, documento_id, bloquear=True)
+    if not documento.falta_confirmar_recibo:
+        raise ErrorNegocio("Este documento no tiene confirmaciones pendientes")
+    if not documento.fecha <= fecha <= hoy():
+        raise ErrorNegocio("La fecha debe estar entre la de la factura y hoy")
+    documento.recibo_confirmado = fecha
+    ctx.auditar("confirmar_recibo", "documento", documento.id, codigo=documento.codigo, fecha=fecha)
+    ctx.db.commit()
+
+
 # ---------- Pagos ----------
 
 
@@ -504,7 +571,9 @@ def registrar_pago(
     fecha: date,
     valor: Decimal,
     referencia: str,
+    movimiento_id: int | None = None,
 ) -> Pago:
+    """Registra el pago. Con movimiento_id queda conciliado con esa línea del extracto."""
     ctx.exigir("pagar")
     # El bloqueo evita que dos pagos simultáneos superen el saldo.
     documento = ctx.obtener(Documento, documento_id, bloquear=True)
@@ -523,6 +592,14 @@ def registrar_pago(
     saldo = documento.neto - _total_pagado(ctx, documento.id)
     if valor > saldo:
         raise ErrorNegocio(f"El pago supera el saldo pendiente de {pesos(saldo)}")
+    signo = 1 if documento.clase == Clase.POR_COBRAR else -1
+    movimiento = None
+    if movimiento_id:
+        movimiento = ctx.obtener(MovimientoBanco, movimiento_id, bloquear=True)
+        if movimiento.pago_id or movimiento.motivo:
+            raise ErrorNegocio("Ese movimiento del banco ya está conciliado")
+        if (movimiento.banco_id, movimiento.valor) != (banco.id, signo * valor):
+            raise ErrorNegocio("El movimiento del banco no corresponde a este pago")
     pago = Pago(
         empresa_id=ctx.empresa.id,
         documento_id=documento.id,
@@ -535,11 +612,36 @@ def registrar_pago(
     )
     ctx.db.add(pago)
     ctx.db.flush()
+    if movimiento:
+        movimiento.pago_id = pago.id
+    if documento.clase == Clase.POR_COBRAR:
+        _apartar_reserva(ctx, documento, pago)
     ctx.auditar(
         "pagar", "documento", documento.id, codigo=documento.codigo, valor=valor, pago=pago.id
     )
     ctx.db.commit()
     return pago
+
+
+def _apartar_reserva(ctx: Contexto, documento: Documento, pago: Pago) -> None:
+    """Aparta la reserva sobre la venta sin IVA, en proporción a lo que entró."""
+    tasa = ctx.empresa.reserva_porcentaje
+    if documento.contrato and documento.contrato.reserva_porcentaje is not None:
+        tasa = documento.contrato.reserva_porcentaje
+    if not tasa:
+        return
+    valor = calcular_retencion(documento.subtotal * pago.valor / documento.neto, tasa)
+    if valor:
+        ctx.db.add(
+            MovimientoReserva(
+                empresa_id=ctx.empresa.id,
+                contrato_id=documento.contrato_id,
+                pago_id=pago.id,
+                valor=valor,
+                motivo=f"{porcentaje(tasa)} de lo cobrado en {documento.codigo}",
+                creado_por=ctx.usuario.id,
+            )
+        )
 
 
 def reversar_pago(ctx: Contexto, pago_id: int, motivo: str) -> Pago:
@@ -564,6 +666,23 @@ def reversar_pago(ctx: Contexto, pago_id: int, motivo: str) -> Pago:
     )
     ctx.db.add(reverso)
     ctx.db.flush()
+    apartado = ctx.db.scalar(
+        ctx.listar(MovimientoReserva, MovimientoReserva.pago_id == original.id)
+    )
+    if apartado:
+        ctx.db.add(
+            MovimientoReserva(
+                empresa_id=ctx.empresa.id,
+                contrato_id=apartado.contrato_id,
+                pago_id=reverso.id,
+                valor=-apartado.valor,
+                motivo=f"Reverso del pago de {documento.codigo}",
+                creado_por=ctx.usuario.id,
+            )
+        )
+    movimiento = ctx.db.scalar(ctx.listar(MovimientoBanco, MovimientoBanco.pago_id == original.id))
+    if movimiento:
+        movimiento.pago_id = None
     ctx.auditar(
         "reversar_pago",
         "documento",
@@ -639,6 +758,7 @@ _CARGA = (
     selectinload(Documento.tercero),
     selectinload(Documento.concepto),
     selectinload(Documento.pagos),
+    selectinload(Documento.contrato),
 )
 
 
@@ -659,6 +779,8 @@ class Resumen:
     por_aprobar: list[Documento]
     proximos: list[Documento]
     sin_documento_soporte: list[Documento]
+    sin_confirmar_recibo: list[Documento]
+    pendientes: list[tuple[str, str]]
 
 
 def resumen(ctx: Contexto) -> Resumen:
@@ -679,7 +801,50 @@ def resumen(ctx: Contexto) -> Resumen:
         por_aprobar=[d for d in vivos if d.estado == Estado.RADICADA],
         proximos=sorted((d for d in vivos if d.saldo > 0), key=lambda d: d.vence)[:10],
         sin_documento_soporte=[d for d in vivos if d.falta_documento_soporte],
+        sin_confirmar_recibo=[d for d in vivos if d.falta_confirmar_recibo],
+        pendientes=_pendientes(ctx, dia),
     )
+
+
+def _pendientes(ctx: Contexto, dia: date) -> list[tuple[str, str]]:
+    """Avisos con el enlace donde se resuelven."""
+    avisos = []
+    for o in ctx.db.scalars(
+        ctx.listar(
+            Obligacion, Obligacion.cumplida.is_(None), Obligacion.vence <= dia + timedelta(days=15)
+        ).order_by(Obligacion.vence)
+    ):
+        cuando = "venció" if o.vence < dia else "vence"
+        avisos.append((f"{o.nombre}: {cuando} el {o.vence}", "/calendario"))
+
+    def cuantos(modelo, *filtros) -> int:
+        return ctx.db.scalar(
+            select(func.count()).select_from(ctx.listar(modelo, *filtros).subquery())
+        )
+
+    facturas = sum(
+        f.situacion == "pendiente"
+        for f in ctx.db.scalars(
+            ctx.listar(FacturaElectronica).options(selectinload(FacturaElectronica.documento))
+        )
+    )
+    if facturas:
+        avisos.append((f"Facturas electrónicas por registrar: {facturas}", "/facturas"))
+    movimientos = cuantos(
+        MovimientoBanco, MovimientoBanco.pago_id.is_(None), MovimientoBanco.motivo == ""
+    )
+    if movimientos:
+        avisos.append((f"Movimientos del banco sin conciliar: {movimientos}", "/banco"))
+    for p in ctx.db.scalars(ctx.listar(Programado, Programado.activo, Programado.error != "")):
+        avisos.append((f"No se pudo registrar «{p.descripcion}»: {p.error}", "/programados"))
+    for c in ctx.db.scalars(
+        ctx.listar(Contrato, Contrato.activo, Contrato.fin <= dia + timedelta(days=30)).order_by(
+            Contrato.fin
+        )
+    ):
+        cuando = "terminó" if c.fin < dia else "termina"
+        avisos.append((f"El contrato {c.numero} {cuando} el {c.fin}", f"/contratos/{c.id}"))
+    return avisos
 
 
 # ---------- Usuarios y empresa ----------

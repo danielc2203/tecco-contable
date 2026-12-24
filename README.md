@@ -42,7 +42,23 @@ Para correrlo sin Docker, define `DATABASE_URL` en `.env`. Las pruebas usan
 - El ingreso pide contraseña y un código del celular, sin excepción.
 - Los pagos y el historial no se editan ni se borran. Un error se corrige con un reverso.
 - Las retenciones guardan la tarifa del momento; un cambio posterior no altera lo registrado.
+- Una factura leída del XML solo se registra con el tercero, el número, la fecha y el total que trae.
+- Lo que registra una tarea queda marcado y las compras esperan aprobación.
+- Una cuenta programada no se aprueba hasta tener el número del documento real.
+- Cada línea del extracto respalda un solo pago. Lo dudoso lo decide una persona.
+- La reserva se calcula sobre la venta sin IVA, en proporción a lo cobrado, y su libro no se edita.
 - El dinero se guarda como decimal exacto. Las retenciones se redondean al peso.
+
+## Lo que hace solo
+
+- **Facturas electrónicas:** lee XML y ZIP de la DIAN (anexo técnico 1.9). Si el tercero tiene una
+  factura anterior, repite el concepto y las retenciones vigentes. Leer el XML no prueba que sea
+  auténtico: cada documento enlaza la consulta del CUFE en la DIAN.
+- **Banco:** lee extractos en CSV o Excel y concilia lo que solo tiene una opción posible.
+- **Cuentas programadas:** el servicio `tareas` las registra cada mes (`python -m app.tareas`).
+- **Avisos:** vencimientos, documento soporte, recibo de compras a crédito, contratos y calendario.
+
+Todavía no emite facturas ni documentos soporte, no lee notas crédito y no liquida nómina.
 
 ## Publicarlo en un servidor
 

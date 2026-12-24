@@ -14,9 +14,16 @@
 <div class="marco">
   <nav class="lado" aria-label="Principal">
     <div class="marca"><img src="/static/simbolo-claro.png" alt="">TECCO Contable</div>
+    <input type="checkbox" id="menu" class="menu"><label for="menu" class="menu">Menú</label>
     <a href="/" {% if ruta == '/' %}class="actual" aria-current="page"{% endif %}>Inicio</a>
     <a href="/documentos?clase=por_pagar" {% if ruta.startswith('/documentos') and seccion|default('') != 'por_cobrar' %}class="actual"{% endif %}>Por pagar</a>
     <a href="/documentos?clase=por_cobrar" {% if seccion|default('') == 'por_cobrar' %}class="actual"{% endif %}>Por cobrar</a>
+    <a href="/facturas" {% if ruta.startswith('/facturas') %}class="actual"{% endif %}>Facturas electrónicas</a>
+    <a href="/banco" {% if ruta.startswith('/banco') %}class="actual"{% endif %}>Banco</a>
+    <a href="/contratos" {% if ruta.startswith('/contratos') or ruta.startswith('/reserva') %}class="actual"{% endif %}>Contratos y reserva</a>
+    <a href="/programados" {% if ruta.startswith('/programados') %}class="actual"{% endif %}>Cuentas programadas</a>
+    <a href="/calendario" {% if ruta.startswith('/calendario') %}class="actual"{% endif %}>Calendario</a>
+    <a href="/informes" {% if ruta == '/informes' %}class="actual"{% endif %}>Informes</a>
     <a href="/terceros" {% if ruta == '/terceros' %}class="actual"{% endif %}>Terceros</a>
     <a href="/parametros" {% if ruta.startswith('/parametros') %}class="actual"{% endif %}>Conceptos y retenciones</a>
     {% if puede(ctx.rol, 'exportar') %}<a href="/exportar" {% if ruta == '/exportar' %}class="actual"{% endif %}>Para el contador</a>{% endif %}

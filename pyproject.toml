@@ -19,6 +19,7 @@ dependencies = [
   "pyotp>=2.12.5",
   "segno>=1.6.6",
   "cryptography>=51.0.1",
+  "defusedxml>=0.7.1",
 ]
 
 [dependency-groups]

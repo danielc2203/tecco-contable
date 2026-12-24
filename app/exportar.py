@@ -77,6 +77,8 @@ def libro_contador(ctx: Contexto, desde: date, hasta: date) -> bytes:
             "Retenciones",
             "Neto",
             "Documento soporte DIAN",
+            "CUFE",
+            "Contrato",
         ],
         [
             [
@@ -95,6 +97,8 @@ def libro_contador(ctx: Contexto, desde: date, hasta: date) -> bytes:
                 d.total_retenciones,
                 d.neto,
                 "PENDIENTE" if d.falta_documento_soporte else d.documento_soporte,
+                d.factura.cufe if d.factura else "",
+                d.contrato.numero if d.contrato else "",
             ]
             for d in lista
         ],

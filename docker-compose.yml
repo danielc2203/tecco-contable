@@ -22,6 +22,20 @@ services:
     volumes: ["soportes:/datos/soportes"]
     # Solo escucha en este equipo. Para publicarlo, pon delante un proxy con HTTPS.
     ports: ["127.0.0.1:${PUERTO:-8000}:8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ingresar')"]
+      interval: 10s
+      retries: 10
+    restart: unless-stopped
+  tareas:
+    build: .
+    command: python -m app.tareas
+    # La aplicación migra la base al arrancar: hay que esperarla.
+    depends_on:
+      app: { condition: service_healthy }
+    environment:
+      DATABASE_URL: postgresql+psycopg://contable:${CLAVE_BD}@db:5432/contable
+      SECRET_KEY: ${SECRET_KEY}
     restart: unless-stopped
 volumes:
   bd:

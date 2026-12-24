@@ -13,7 +13,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from app import segundo_paso
+from app import banco, contratos, facturas, segundo_paso
 from app import servicios as s
 from app.config import config
 from app.db import sesion_db
@@ -24,8 +24,10 @@ from app.models import (
     BaseRetencion,
     Clase,
     Concepto,
+    Contrato,
     Documento,
     Estado,
+    FacturaElectronica,
     Membresia,
     Rol,
     Soporte,
@@ -395,7 +397,46 @@ def _formulario_documento(request, ctx, clase, valores, *, documento=None, error
                 TarifaRetencion.nombre, TarifaRetencion.desde.desc()
             )
         ).all(),
+        contratos=ctx.db.scalars(
+            ctx.listar(
+                Contrato, Contrato.activo | (Contrato.id == (documento and documento.contrato_id))
+            )
+            .options(selectinload(Contrato.tercero))
+            .order_by(Contrato.numero)
+        ).all(),
+        factura=ctx.obtener(FacturaElectronica, int(valores["factura_id"]))
+        if valores.get("factura_id")
+        else None,
     )
+
+
+@router.get("/facturas/{id_}/registrar")
+def registrar_factura(request: Request, ctx: Ctx, id_: int):
+    """Abre el formulario con lo que trae el XML y lo que se hizo la última vez."""
+    ctx.exigir("registrar")
+    f = ctx.obtener(FacturaElectronica, id_)
+    if f.situacion == "registrada":
+        return ir(request, f"/documentos/{f.documento_id}")
+    tercero = facturas.tercero_de(ctx, f)
+    if tercero is None:
+        return pagina(
+            request, "terceros.html", ctx, lista=[], tipos=s.TIPOS_IDENTIFICACION, factura=f,
+            v={"tipo_identificacion": f.tipo_identificacion, "identificacion": f.identificacion,
+               "nombre": f.nombre, "correo": f.correo,
+               "obligado_a_facturar": True if f.tipo == TipoDocumento.FACTURA_RECIBIDA else None},
+        )  # fmt: skip
+    sugerida = facturas.sugerir(ctx, tercero.id, f.tipo, f.fecha, f.subtotal, f.iva)
+    valores = {
+        "ficha": str(uuid.uuid4()), "tipo": f.tipo.value, "tercero_id": str(tercero.id),
+        "concepto_id": str(sugerida.concepto_id or ""), "numero": f.numero,
+        "descripcion": f.descripcion, "fecha": f.fecha.isoformat(), "vence": f.vence.isoformat(),
+        "subtotal": pesos(f.subtotal).lstrip("$"), "iva": pesos(f.iva).lstrip("$"),
+        "tarifas": [str(t) for t in sugerida.tarifas], "factura_id": str(f.id),
+        "contrato_id": str(sugerida.contrato_id or ""),
+    }  # fmt: skip
+    clase = Clase.POR_COBRAR if f.tipo == TipoDocumento.FACTURA_EMITIDA else Clase.POR_PAGAR
+    programada = facturas.provisional_de(ctx, f, tercero)
+    return _formulario_documento(request, ctx, clase, valores, documento=programada)
 
 
 @router.get("/documentos/nuevo")
@@ -418,6 +459,8 @@ def ver_correccion(request: Request, ctx: Ctx, id_: int):
         "fecha": d.fecha.isoformat(), "vence": d.vence.isoformat(),
         "subtotal": pesos(d.subtotal).lstrip("$"), "iva": pesos(d.iva).lstrip("$"),
         "tarifas": [str(r.tarifa_id) for r in d.retenciones],
+        "contrato_id": str(d.contrato_id or ""),
+        "factura_id": str(d.factura.id) if d.factura else "",
     }  # fmt: skip
     return _formulario_documento(request, ctx, d.clase, valores, documento=d)
 
@@ -439,10 +482,13 @@ def guardar_documento(
     subtotal: Annotated[str, Form()] = "",
     iva: Annotated[str, Form()] = "0",
     tarifas: Annotated[list[str] | None, Form()] = None,
+    contrato_id: Annotated[str, Form()] = "",
+    factura_id: Annotated[str, Form()] = "",
 ):
     ctx.exigir("registrar")
     tarifas = tarifas or []
     existente = ctx.obtener(Documento, _entero(documento_id, "")) if documento_id else None
+    factura = ctx.obtener(FacturaElectronica, _entero(factura_id, "")) if factura_id else None
     try:
         if tipo not in list(TipoDocumento):
             raise s.ErrorNegocio("Escoge el tipo de documento")
@@ -458,6 +504,8 @@ def guardar_documento(
             subtotal=leer_valor(subtotal),
             iva=leer_valor(iva or "0"),
             tarifas=[_entero(t, "Retención no válida") for t in tarifas],
+            contrato_id=_entero(contrato_id, "Contrato no válido") if contrato_id else None,
+            factura_id=factura.id if factura else None,
         )
         documento = s.guardar_documento(
             ctx, datos, documento_id=existente.id if existente else None
@@ -467,7 +515,8 @@ def guardar_documento(
         valores = dict(
             ficha=ficha, tipo=tipo, tercero_id=tercero_id, concepto_id=concepto_id,
             numero=numero, descripcion=descripcion, fecha=fecha, vence=vence,
-            subtotal=subtotal, iva=iva, tarifas=tarifas,
+            subtotal=subtotal, iva=iva, tarifas=tarifas, contrato_id=contrato_id,
+            factura_id=factura_id,
         )  # fmt: skip
         return _formulario_documento(
             request, ctx, clase, valores, documento=existente, error=str(e)
@@ -509,6 +558,8 @@ def _detalle(request: Request, ctx: s.Contexto, id_: int, error: str | None = No
         bancos=bancos,
         ficha=uuid.uuid4(),
         reversados={p.reversa_de for p in documento.pagos if p.reversa_de},
+        reserva=(reserva := contratos.saldo_reserva(ctx)),
+        disponible=sum((x.saldo for x in banco.saldos(ctx)), s.Decimal(0)) - reserva,
         ya_aprobo=any(a.usuario_id == ctx.usuario.id for a in documento.aprobaciones),
     )
 
@@ -543,6 +594,14 @@ def documento_soporte(request: Request, ctx: Ctx, id_: int, numero: Annotated[st
     return _accion(
         request, ctx, id_, lambda: s.registrar_documento_soporte(ctx, id_, numero),
         "Documento soporte registrado",
+    )  # fmt: skip
+
+
+@router.post("/documentos/{id_}/recibo", dependencies=[CSRF])
+def confirmar_recibo(request: Request, ctx: Ctx, id_: int, fecha: Annotated[str, Form()] = ""):
+    return _accion(
+        request, ctx, id_, lambda: s.confirmar_recibo(ctx, id_, _fecha(fecha, "la fecha")),
+        "Recibo confirmado",
     )  # fmt: skip
 
 
@@ -611,7 +670,7 @@ def descargar(ctx: Ctx, id_: uuid.UUID):
 # ---------- Terceros ----------
 
 
-def _terceros(request, ctx, *, editando=None, v=None, error=None):
+def _terceros(request, ctx, *, editando=None, v=None, error=None, factura=None):
     return pagina(
         request,
         "terceros.html",
@@ -622,6 +681,7 @@ def _terceros(request, ctx, *, editando=None, v=None, error=None):
         editando=editando,
         v=v or editando,
         tipos=s.TIPOS_IDENTIFICACION,
+        factura=factura,
     )
 
 
@@ -641,8 +701,10 @@ def guardar_tercero(
     correo: Annotated[str, Form()] = "",
     obligado_a_facturar: Annotated[str, Form()] = "",
     datos_pago: Annotated[str, Form()] = "",
+    factura_id: Annotated[str, Form()] = "",
 ):
     ctx.exigir("registrar")
+    factura = ctx.obtener(FacturaElectronica, _entero(factura_id, "")) if factura_id else None
     campos = dict(
         tipo_identificacion=tipo_identificacion, identificacion=identificacion, nombre=nombre,
         correo=correo, datos_pago=datos_pago,
@@ -661,10 +723,11 @@ def guardar_tercero(
         ctx.db.rollback()
         obligado = {"si": True, "no": False}.get(obligado_a_facturar)
         return _terceros(
-            request, ctx, editando=editando, error=str(e),
+            request, ctx, editando=editando, error=str(e), factura=factura,
             v={**campos, "obligado_a_facturar": obligado},
         )  # fmt: skip
-    return ir(request, "/terceros", f"{nombre.strip()} guardado")
+    volver = f"/facturas/{factura.id}/registrar" if factura else "/terceros"
+    return ir(request, volver, f"{nombre.strip()} guardado")
 
 
 # ---------- Parámetros ----------
@@ -704,6 +767,7 @@ def guardar_concepto(
     nombre: Annotated[str, Form()] = "",
     cuenta: Annotated[str, Form()] = "",
     activo: Annotated[bool, Form()] = False,
+    saldo_inicial: Annotated[str, Form()] = "",
 ):
     try:
         s.guardar_concepto(
@@ -713,8 +777,9 @@ def guardar_concepto(
             nombre=nombre,
             cuenta=cuenta,
             activo=activo,
+            saldo_inicial=leer_valor(saldo_inicial) if saldo_inicial else None,
         )
-    except s.ErrorNegocio as e:
+    except (s.ErrorNegocio, ValueError) as e:
         ctx.db.rollback()
         return _parametros(request, ctx, str(e))
     return ir(request, "/parametros", "Concepto guardado")

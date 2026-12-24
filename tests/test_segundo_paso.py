@@ -57,7 +57,8 @@ def test_activacion_y_codigos_de_recuperacion(nav, sin_activar, db):
     otra_sesion = Navegador()
     contrasena(otra_sesion)
     assert contrasena(nav).url.path == "/segundo-paso"
-    assert "<svg" in nav.ver("/segundo-paso").text
+    svg = re.search(r"<svg[^>]*>", nav.ver("/segundo-paso").text)[0]
+    assert "viewBox" in svg and "width" not in svg  # si no, el QR sale recortado
     assert nav.enviar("/segundo-paso", desde="/segundo-paso", codigo="12").status_code == 422
     r = nav.activar_segundo_paso(CORREO)
     codigos = re.findall(r"<li>([a-z2-9]{5}-[a-z2-9]{5})</li>", r.text)

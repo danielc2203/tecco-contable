@@ -75,7 +75,10 @@ def preparar(db: Session, usuario: Usuario) -> tuple[str, str]:
         secreto = _secreto(usuario)
     db.commit()
     uri = pyotp.TOTP(secreto).provisioning_uri(usuario.correo, issuer_name=EMISOR)
-    qr = segno.make(uri, error="m").svg_inline(scale=5, border=4, light="#fff", dark="#13214f")
+    # Sin omitsize, el SVG no trae viewBox y el CSS recorta el código en vez de escalarlo.
+    qr = segno.make(uri, error="m").svg_inline(
+        border=4, light="#fff", dark="#13214f", omitsize=True
+    )
     return qr, " ".join(re.findall(".{1,4}", secreto))
 
 

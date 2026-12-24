@@ -88,7 +88,7 @@ details[open] summary { margin-bottom: 12px; }
 .pasos { padding-left: 20px; }
 .pasos li + li { margin-top: 14px; }
 .pasos label { font-size: inherit; font-weight: 400; }
-.qr svg { display: block; width: 190px; height: 190px; margin: 8px 0; border: 1px solid var(--linea); border-radius: 8px; }
+.qr svg { display: block; width: 230px; height: 230px; margin: 8px 0; border: 1px solid var(--linea); border-radius: 8px; }
 .codigos { list-style: none; padding: 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; background: var(--fondo); border-radius: 8px; font: 600 16px ui-monospace, monospace; }
 code { font: 14px ui-monospace, monospace; overflow-wrap: anywhere; }
 

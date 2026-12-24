@@ -1,0 +1,22 @@
+{% extends 'base.html' %}{% from 'macros.html' import oculto %}
+{% block titulo %}Cuentas programadas{% endblock %}
+{% block contenido %}
+{% set registra = puede(ctx.rol, 'registrar') %}
+<div class="titulo"><h1>Cuentas programadas</h1></div>
+<section class="tarjeta"><p>Arriendo, suscripciones y otras cuentas que llegan cada mes. El sistema las registra solo el día indicado. Quedan por aprobar hasta que anotes el número del documento del proveedor o cargues su factura electrónica.</p>
+{% if lista %}<div class="tabla"><table><thead><tr><th>Cuenta</th><th>Concepto</th><th>Día</th><th class="num">Valor</th><th>Estado</th><th></th></tr></thead><tbody>
+  {% for p in lista %}<tr><td>{{ p.descripcion }}<br><span class="suave pequeno">{{ p.tercero.nombre }}</span>{% if p.error %}<br><span class="estado vencida">{{ p.error }}</span>{% endif %}</td><td>{{ p.concepto.nombre }}</td><td>{{ p.dia }}{% if p.hasta %}<br><span class="suave pequeno">hasta {{ p.hasta }}</span>{% endif %}</td><td class="num">{{ (p.subtotal + p.iva)|pesos }}</td><td>{{ 'Activa' if p.activo else 'Detenida' }}</td><td>{% if registra %}<form method="post" action="/programados/{{ p.id }}">{{ oculto(csrf) }}{% if not p.activo %}<input type="hidden" name="activo" value="true">{% endif %}<button class="secundario">{{ 'Detener' if p.activo else 'Reactivar' }}</button></form>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>{% endif %}</section>
+{% if registra %}{% if terceros and conceptos %}<form class="tarjeta" method="post" action="/programados">{{ oculto(csrf) }}<h2>Programar una cuenta</h2><div class="campos">
+  <label>Tipo<select name="tipo" required><option value="">Escoge</option><option value="factura_recibida" {% if v.tipo == 'factura_recibida' %}selected{% endif %}>Factura recibida</option><option value="cuenta_cobro" {% if v.tipo == 'cuenta_cobro' %}selected{% endif %}>Cuenta de cobro</option></select></label>
+  <label>Quién cobra<select name="tercero_id" required><option value="">Escoge</option>{% for t in terceros %}<option value="{{ t.id }}" {% if t.id|string == v.tercero_id %}selected{% endif %}>{{ t.nombre }}</option>{% endfor %}</select></label>
+  <label>Concepto<select name="concepto_id" required><option value="">Escoge</option>{% for c in conceptos %}<option value="{{ c.id }}" {% if c.id|string == v.concepto_id %}selected{% endif %}>{{ c.nombre }}</option>{% endfor %}</select></label>
+  <label>Descripción<input name="descripcion" value="{{ v.descripcion }}" maxlength="250" required></label>
+  <label>Subtotal, antes de IVA<input name="subtotal" value="{{ v.subtotal }}" inputmode="decimal" required></label>
+  <label>IVA en pesos<input name="iva" value="{{ v.iva }}" inputmode="decimal"></label>
+  <label>Día del mes <span class="pista">Del 1 al 28</span><input type="number" name="dia" value="{{ v.dia }}" min="1" max="28" required></label>
+  <label>Días para pagar<input type="number" name="plazo" value="{{ v.plazo }}" min="0" max="180"></label>
+  <label>Hasta <span class="pista">Opcional</span><input type="date" name="hasta" value="{{ v.hasta }}"></label>
+</div><div class="acciones"><button>Programar</button></div></form>
+{% else %}<p class="tarjeta">Antes de programar, crea el proveedor en <a href="/terceros">Terceros</a> y un concepto de gasto en <a href="/parametros">Conceptos y retenciones</a>.</p>{% endif %}{% endif %}
+{% endblock %}

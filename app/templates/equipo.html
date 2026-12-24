@@ -1,0 +1,17 @@
+{% extends 'base.html' %}{% from 'macros.html' import oculto %}
+{% set permisos = {'administrador': 'todo', 'operador': 'registra y paga', 'aprobador': 'aprueba', 'contador': 'consulta, parametriza y exporta'} %}
+{% block titulo %}Equipo{% endblock %}
+{% block contenido %}
+<div class="titulo"><h1>Equipo</h1></div>
+<section class="tarjeta apilado"><h2>Personas</h2>
+  {% for m in miembros %}<form class="linea" method="post" action="/equipo/{{ m.usuario_id }}">{{ oculto(csrf) }}<div>{{ m.usuario.nombre }}<br><span class="suave pequeno">{{ m.usuario.correo }}</span></div>
+    {% if m.usuario_id == ctx.usuario.id %}<div>{{ m.rol.value|capitalize }} (tú)</div>{% else %}<select name="rol" aria-label="Rol">{% for r in roles %}<option value="{{ r.value }}" {% if r == m.rol %}selected{% endif %}>{{ r.value|capitalize }}</option>{% endfor %}</select><label class="opcion"><input type="checkbox" name="activa" value="true" {% if m.activa %}checked{% endif %}>Con acceso</label><button class="secundario">Guardar</button>{% endif %}</form>{% endfor %}
+  <details><summary>Agregar persona</summary><form method="post" action="/equipo">{{ oculto(csrf) }}<div class="campos">
+    <label>Nombre<input name="nombre" maxlength="200" required></label><label>Correo<input type="email" name="correo" required></label>
+    <label>Rol<select name="rol">{% for r in roles %}<option value="{{ r.value }}">{{ r.value|capitalize }}: {{ permisos[r.value] }}</option>{% endfor %}</select></label>
+    <label>Contraseña temporal <span class="pista">Mínimo 12 caracteres</span><input type="password" name="clave" autocomplete="new-password" minlength="12" required></label></div><div class="acciones"><button>Agregar</button></div></form></details>
+</section>
+<section class="tarjeta"><h2>Regla de aprobación</h2><form class="filtros" method="post" action="/aprobaciones">{{ oculto(csrf) }}<label>Personas que deben aprobar cada cuenta<input type="number" name="cantidad" min="1" max="5" value="{{ ctx.empresa.aprobaciones_requeridas }}" required></label><button class="secundario">Guardar</button></form></section>
+<section class="tarjeta"><h2>Últimos movimientos</h2><div class="tabla"><table><thead><tr><th>Cuándo</th><th>Quién</th><th>Qué hizo</th><th>Detalle</th></tr></thead><tbody>
+  {% for h in historial %}<tr><td>{{ h.creado_en|momento }}</td><td>{{ h.usuario.nombre if h.usuario else 'Sistema' }}</td><td>{{ h.accion|accion }} {{ h.entidad }}</td><td class="pequeno suave">{{ h.detalle.codigo or h.detalle.nombre or h.detalle.correo or '' }}</td></tr>{% endfor %}</tbody></table></div></section>
+{% endblock %}

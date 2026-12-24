@@ -1,0 +1,37 @@
+{% extends 'base.html' %}{% from 'macros.html' import oculto %}
+{% block titulo %}Segundo paso{% endblock %}
+{% block puerta %}
+{% if codigos %}
+<div class="apilado">
+  <h1>Guarda tus códigos de recuperación</h1>
+  <p>El segundo paso quedó activo. Si pierdes el celular, cada código te deja entrar una vez.</p>
+  <ul class="codigos">{% for c in codigos %}<li>{{ c }}</li>{% endfor %}</ul>
+  <p class="nota">No se vuelven a mostrar. Guárdalos en tu gestor de contraseñas o imprímelos, lejos del celular.</p>
+  <p><a class="boton" href="/">Ya los guardé</a></p>
+</div>
+{% elif activo %}
+<form class="apilado" method="post" action="/segundo-paso/cambiar">{{ oculto(csrf) }}
+  <h1>Cambiar de celular</h1>
+  {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
+  <p>Tu ingreso ya pide un código. Te quedan {{ restantes }} códigos de recuperación.</p>
+  <p>Para usar otro celular o recibir códigos de recuperación nuevos, confirma con un código actual. Luego escanearás un código QR nuevo.</p>
+  <label>Código<input class="codigo" name="codigo" autocomplete="one-time-code" maxlength="20" autocapitalize="none" spellcheck="false" required></label>
+  <button>Continuar</button>
+  <p class="pequeno"><a href="/">Volver</a></p>
+</form>
+{% else %}
+<form class="apilado" method="post">{{ oculto(csrf) }}
+  <h1>Protege tu ingreso</h1>
+  {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
+  <p>Desde ahora entrarás con tu contraseña y un código de tu celular.</p>
+  <ol class="pasos">
+    <li>Abre una aplicación de códigos, como Google Authenticator o Microsoft Authenticator.</li>
+    <li>Escanea este código QR.
+      <div class="qr" role="img" aria-label="Código QR para la aplicación de códigos">{{ qr|safe }}</div>
+      <details><summary>No puedo escanearlo</summary><p class="pequeno">Escribe esta clave en la aplicación:<br><code>{{ secreto }}</code></p></details></li>
+    <li><label>Escribe el código de 6 dígitos que aparece<input class="codigo" name="codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required></label></li>
+  </ol>
+  <button>Activar</button>
+</form>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,12 @@
+{% extends 'base.html' %}{% from 'macros.html' import oculto %}
+{% block titulo %}Calendario{% endblock %}
+{% block contenido %}
+{% set edita = puede(ctx.rol, 'parametrizar') %}
+<div class="titulo"><h1>Calendario</h1></div>
+<p class="nota">Las fechas las escribe el contador, según el calendario de la DIAN y del municipio. Aparecen en Inicio desde 15 días antes.</p><br>
+{% if edita %}<form class="tarjeta" method="post" action="/calendario">{{ oculto(csrf) }}<div class="campos"><label>Obligación<input name="nombre" maxlength="160" placeholder="Retención en la fuente de enero" required></label><label>Vence<input type="date" name="vence" required></label></div><div class="acciones"><button>Agregar</button></div></form>{% endif %}
+<section class="tarjeta">{% if lista %}<div class="tabla"><table><thead><tr><th>Obligación</th><th>Vence</th><th>Estado</th><th></th></tr></thead><tbody>
+  {% for o in lista %}<tr><td>{{ o.nombre }}</td><td>{{ o.vence }}</td><td>{% if o.cumplida %}<span class="estado pagada">Cumplida el {{ o.cumplida }}</span>{% elif o.vence < hoy() %}<span class="estado vencida">Vencida</span>{% else %}<span class="estado pendiente">Pendiente</span>{% endif %}</td>
+  <td>{% if edita %}<div class="grupo"><form method="post" action="/calendario/{{ o.id }}">{{ oculto(csrf) }}{% if not o.cumplida %}<input type="hidden" name="cumplida" value="true">{% endif %}<button class="secundario">{{ 'Reabrir' if o.cumplida else 'Marcar cumplida' }}</button></form>{% if not o.cumplida %}<form method="post" action="/calendario/{{ o.id }}/borrar">{{ oculto(csrf) }}<button class="peligro">Borrar</button></form>{% endif %}</div>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}<p class="suave">Todavía no hay fechas.</p>{% endif %}</section>
+{% endblock %}

@@ -1,0 +1,32 @@
+{% extends 'base.html' %}{% from 'macros.html' import oculto %}
+{% block titulo %}Banco{% endblock %}
+{% block contenido %}
+{% set concilia = puede(ctx.rol, 'pagar') %}
+<div class="titulo"><h1>Banco</h1></div>
+{% if saldos %}<div class="cifras">{% for x in saldos %}<div class="tarjeta"><div class="suave">{{ x.banco.nombre }}</div><div class="cifra">{{ x.saldo|pesos }}</div><div class="pequeno suave">Según lo registrado aquí</div></div>{% endfor %}</div>{% endif %}
+{% if concilia %}{% if bancos %}<form class="tarjeta" method="post" action="/banco/extractos" enctype="multipart/form-data">{{ oculto(csrf) }}
+  <h2>Cargar extracto</h2><p class="suave">Los movimientos que coinciden con un pago registrado se concilian solos. Puedes cargar extractos que se crucen: no se repite ningún movimiento.</p>
+  <div class="campos"><label>Cuenta<select name="banco_id" required><option value="">Escoge</option>{% for b in bancos %}<option value="{{ b.id }}" {% if bancos|length == 1 %}selected{% endif %}>{{ b.nombre }}</option>{% endfor %}</select></label>
+  <label>Archivo <span class="pista">CSV o Excel (.xlsx) con fecha, descripción y valor</span><input type="file" name="archivo" accept=".csv,.txt,.xlsx" required></label></div>
+  <div class="acciones"><button>Cargar extracto</button></div></form>
+{% else %}<p class="tarjeta">Crea primero la cuenta de banco en <a href="/parametros">Conceptos y retenciones</a>.</p>{% endif %}{% endif %}
+<section class="tarjeta"><h2>Por conciliar</h2>
+{% for x in propuestas %}{% set m = x.movimiento %}<div class="movimiento">
+  <div><strong>{{ m.descripcion or 'Sin descripción' }}</strong><br><span class="suave pequeno">{{ m.fecha }}, {{ m.banco.nombre }}{% if m.referencia %}, ref. {{ m.referencia }}{% endif %}</span></div>
+  <div class="num {{ 'entra' if m.valor > 0 else '' }}"><strong>{{ m.valor|pesos }}</strong></div>
+  {% if concilia %}<div class="apilado">
+    {% for p in x.pagos %}<form method="post" action="/banco/movimientos/{{ m.id }}/unir">{{ oculto(csrf) }}<input type="hidden" name="pago_id" value="{{ p.id }}"><button>Es el pago de {{ p.documento.codigo }}, {{ p.documento.tercero.nombre }}</button></form>{% endfor %}
+    {% if not x.pagos %}{% for d in x.documentos %}<form method="post" action="/banco/movimientos/{{ m.id }}/pagar">{{ oculto(csrf) }}<input type="hidden" name="ficha" value="{{ ficha() }}"><input type="hidden" name="documento_id" value="{{ d.id }}"><button class="{{ '' if loop.first else 'secundario' }}">Registrar pago de {{ d.codigo }}, {{ d.tercero.nombre }}</button></form>{% endfor %}{% endif %}
+    {% if x.motivo %}<form method="post" action="/banco/movimientos/{{ m.id }}/explicar">{{ oculto(csrf) }}<input type="hidden" name="motivo" value="{{ x.motivo }}"><button class="secundario">Cerrar como «{{ x.motivo }}»</button></form>{% endif %}
+    <details {% if not (x.pagos or x.documentos or x.motivo) %}open{% endif %}><summary>Otra opción</summary><div class="apilado">
+      {% if x.otros %}<form class="apilado" method="post" action="/banco/movimientos/{{ m.id }}/pagar">{{ oculto(csrf) }}<input type="hidden" name="ficha" value="{{ ficha() }}"><label>Es un abono a<select name="documento_id" required><option value="">Escoge</option>{% for d in x.otros %}<option value="{{ d.id }}">{{ d.codigo }}, {{ d.tercero.nombre }}, saldo {{ d.saldo|pesos }}</option>{% endfor %}</select></label><button class="secundario">Registrar abono</button></form>{% endif %}
+      <form class="apilado" method="post" action="/banco/movimientos/{{ m.id }}/explicar">{{ oculto(csrf) }}<label>No corresponde a un documento <span class="pista">Por ejemplo: 4x1000 o cuota de manejo</span><input name="motivo" maxlength="300" required></label><button class="secundario">Cerrar con este motivo</button></form>
+    </div></details></div>{% endif %}
+</div>{% else %}<p class="suave">No hay movimientos por conciliar.</p>{% endfor %}</section>
+{% if cerrados %}<section class="tarjeta"><h2>Conciliados</h2><div class="tabla"><table><thead><tr><th>Fecha</th><th>Movimiento</th><th class="num">Valor</th><th>Corresponde a</th><th></th></tr></thead><tbody>
+  {% for m in cerrados %}<tr><td>{{ m.fecha }}</td><td>{{ m.descripcion }}</td><td class="num">{{ m.valor|pesos }}</td><td>{% if m.pago %}<a href="/documentos/{{ m.pago.documento_id }}">{{ m.pago.documento.codigo }}</a>{% else %}{{ m.motivo }}{% endif %}</td><td>{% if concilia %}<form method="post" action="/banco/movimientos/{{ m.id }}/deshacer">{{ oculto(csrf) }}<button class="secundario">Deshacer</button></form>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div></section>{% endif %}
+{% if extractos %}<section class="tarjeta"><h2>Extractos cargados</h2><div class="tabla"><table><thead><tr><th>Archivo</th><th>Cuenta</th><th class="num">Movimientos</th><th>Cargado</th><th></th></tr></thead><tbody>
+  {% for e in extractos %}<tr><td>{{ e.nombre }}</td><td>{{ e.banco.nombre }}</td><td class="num">{{ e.movimientos|length }}</td><td>{{ e.creado_en|momento }}</td><td>{% if concilia %}<details><summary>Borrar</summary><form method="post" action="/banco/extractos/{{ e.id }}/borrar">{{ oculto(csrf) }}<button class="peligro">Borrar sus movimientos</button></form></details>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div></section>{% endif %}
+{% endblock %}

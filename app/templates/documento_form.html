@@ -1,0 +1,38 @@
+{% set seccion = clase.value %}{% extends 'base.html' %}{% from 'macros.html' import oculto %}
+{% set cobrar = clase.value == 'por_cobrar' %}
+{% block titulo %}{{ 'Corregir' if documento else 'Registrar' }}{% endblock %}
+{% block contenido %}
+<div class="titulo"><h1>{% if documento %}Corregir {{ documento.codigo }}{% elif cobrar %}Registrar venta{% else %}Registrar cuenta por pagar{% endif %}</h1></div>
+{% if cobrar %}<p class="nota">Registra aquí la factura electrónica que ya emitiste en la DIAN. Este sistema todavía no la emite.</p><br>{% endif %}
+{% if factura %}<p class="nota">Datos leídos de la factura electrónica {{ factura.numero }}, por {{ (factura.subtotal + factura.iva)|pesos }}. {{ factura.nota }}{% if factura.otros %}{% if factura.nota %}. {% endif %}El subtotal incluye {{ factura.otros|pesos }} de otros impuestos, cargos o descuentos.{% endif %}</p><br>{% endif %}
+{% if not terceros or not conceptos %}
+<div class="tarjeta apilado"><h2>Antes de registrar</h2>
+  {% if not terceros %}<p>Crea primero el {{ 'cliente' if cobrar else 'proveedor o contratista' }} en <a href="/terceros">Terceros</a>.</p>{% endif %}
+  {% if not conceptos %}<p>Falta al menos un concepto de {{ 'ingreso' if cobrar else 'gasto' }} en <a href="/parametros">Conceptos y retenciones</a>.</p>{% endif %}
+</div>
+{% else %}
+<form class="tarjeta" method="post" action="/documentos/guardar">{{ oculto(csrf) }}
+  <input type="hidden" name="clase" value="{{ clase.value }}"><input type="hidden" name="ficha" value="{{ v.ficha }}">
+  {% if documento %}<input type="hidden" name="documento_id" value="{{ documento.id }}">{% endif %}
+  {% if factura %}<input type="hidden" name="factura_id" value="{{ factura.id }}">{% endif %}
+  <div class="campos">
+    {% if cobrar %}<input type="hidden" name="tipo" value="factura_emitida">{% else %}
+    <label>Tipo<select name="tipo" required><option value="">Escoge</option>{% for t in tipos %}<option value="{{ t.value }}" {% if t.value == v.tipo %}selected{% endif %}>{{ t|tipo }}</option>{% endfor %}</select></label>{% endif %}
+    <label>{{ 'Cliente' if cobrar else 'Quién cobra' }}<select name="tercero_id" required><option value="">Escoge</option>{% for t in terceros %}<option value="{{ t.id }}" {% if t.id|string == v.tercero_id %}selected{% endif %}>{{ t.nombre }}{% if not cobrar %} ({{ 'factura' if t.obligado_a_facturar else 'cuenta de cobro' }}){% endif %}</option>{% endfor %}</select></label>
+    <label>Número del documento<input name="numero" value="{{ v.numero }}" maxlength="40" required></label>
+    <label>Concepto<select name="concepto_id" required><option value="">Escoge</option>{% for c in conceptos %}<option value="{{ c.id }}" {% if c.id|string == v.concepto_id %}selected{% endif %}>{{ c.nombre }}</option>{% endfor %}</select></label>
+    {% if contratos %}<label class="ancho">Contrato <span class="pista">Opcional. Suma en el resultado del contrato</span><select name="contrato_id"><option value="">Ninguno</option>{% for c in contratos %}<option value="{{ c.id }}" {% if c.id|string == v.contrato_id %}selected{% endif %}>{{ c.numero }}, {{ c.tercero.nombre }}</option>{% endfor %}</select></label>{% endif %}
+    <label class="ancho">Descripción<textarea name="descripcion" rows="3" maxlength="2000" required>{{ v.descripcion }}</textarea></label>
+    <label>Fecha del documento<input type="date" name="fecha" value="{{ v.fecha }}" max="{{ hoy() }}" required></label>
+    <label>Vence<input type="date" name="vence" value="{{ v.vence }}" required></label>
+    <label>Subtotal, antes de IVA<input name="subtotal" value="{{ v.subtotal }}" inputmode="decimal" placeholder="1.250.000" required></label>
+    <label>IVA en pesos <span class="pista">{% if not cobrar %}Cero en cuentas de cobro{% endif %}</span><input name="iva" value="{{ v.iva }}" inputmode="decimal"></label>
+    <fieldset class="ancho"><legend>{{ 'Retenciones que nos practica el cliente' if cobrar else 'Retenciones que practicamos' }}</legend>
+      {% for t in tarifas %}<label class="opcion"><input type="checkbox" name="tarifas" value="{{ t.id }}" {% if t.id|string in v.tarifas %}checked{% endif %}>{{ t.nombre }}, {{ t.porcentaje|porcentaje }} del {{ 'IVA' if t.base.value == 'iva' else 'subtotal' }} <span class="pista">desde {{ t.desde }}{% if t.hasta %} hasta {{ t.hasta }}{% endif %}{% if t.base_minima %}, base mínima {{ t.base_minima|pesos }}{% endif %}</span></label>
+      {% else %}<p class="suave">No hay tarifas. El contador las define en <a href="/parametros">Conceptos y retenciones</a>.</p>{% endfor %}
+    </fieldset>
+  </div>
+  <div class="acciones"><button>Guardar</button><a class="boton secundario" href="{{ '/documentos/%d'|format(documento.id) if documento else '/documentos?clase=' + clase.value }}">Cancelar</a></div>
+</form>
+{% endif %}
+{% endblock %}

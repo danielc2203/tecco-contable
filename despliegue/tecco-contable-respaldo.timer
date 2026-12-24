@@ -1,0 +1,9 @@
+[Unit]
+Description=Respaldo diario de TECCO Contable, a las 2:15 a. m. de Colombia
+
+[Timer]
+OnCalendar=*-*-* 07:15:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

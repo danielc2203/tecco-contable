@@ -1,0 +1,24 @@
+{% extends 'base.html' %}{% from 'macros.html' import oculto %}
+{% set nombres = {'gasto': 'Gastos', 'ingreso': 'Ingresos', 'banco': 'Bancos y caja'} %}
+{% set edita = puede(ctx.rol, 'parametrizar') if ctx else false %}
+{% block titulo %}Conceptos y retenciones{% endblock %}
+{% block contenido %}
+<div class="titulo"><h1>Conceptos y retenciones</h1></div>
+<p class="nota">Las cuentas contables y las tarifas las define el contador. El sistema no trae ninguna cargada.</p><br>
+{% for t in tipos %}<section class="tarjeta apilado"><h2>{{ nombres[t.value] }}</h2>
+  {% if t.value == 'banco' %}<p class="pista">El último valor es el saldo inicial: lo que había antes del primer movimiento registrado aquí.</p>{% endif %}
+  {% for c in conceptos if c.tipo == t %}<form class="linea {{ t.value }}" method="post" action="/parametros/conceptos">{{ oculto(csrf) }}<input type="hidden" name="id" value="{{ c.id }}"><input type="hidden" name="tipo" value="{{ t.value }}">
+    <input name="nombre" value="{{ c.nombre }}" aria-label="Nombre" maxlength="120" required {% if not edita %}disabled{% endif %}><input name="cuenta" value="{{ c.cuenta }}" aria-label="Cuenta contable" placeholder="Cuenta" inputmode="numeric" {% if not edita %}disabled{% endif %}>{% if t.value == 'banco' %}<input name="saldo_inicial" value="{{ (c.saldo_inicial|pesos)[1:] }}" aria-label="Saldo inicial" title="Saldo inicial" inputmode="decimal" {% if not edita %}disabled{% endif %}>{% endif %}<label class="opcion"><input type="checkbox" name="activo" value="true" {% if c.activo %}checked{% endif %} {% if not edita %}disabled{% endif %}>Activo</label>{% if edita %}<button class="secundario">Guardar</button>{% endif %}</form>
+  {% else %}<p class="suave">Sin registros.</p>{% endfor %}
+  {% if edita %}<details><summary>Agregar</summary><form class="linea" method="post" action="/parametros/conceptos">{{ oculto(csrf) }}<input type="hidden" name="tipo" value="{{ t.value }}"><input type="hidden" name="activo" value="true"><input name="nombre" aria-label="Nombre" placeholder="Nombre" maxlength="120" required><input name="cuenta" aria-label="Cuenta contable" placeholder="Cuenta (opcional)" inputmode="numeric"><button>Agregar</button></form></details>{% endif %}
+</section>{% endfor %}
+<section class="tarjeta apilado"><h2>Tarifas de retención</h2>
+  {% if tarifas %}<div class="tabla"><table><thead><tr><th>Nombre</th><th class="num">Tarifa</th><th>Sobre</th><th class="num">Base mínima</th><th>Cuenta</th><th>Vigencia</th></tr></thead><tbody>
+  {% for t in tarifas %}<tr><td>{{ t.nombre }}</td><td class="num">{{ t.porcentaje|porcentaje }}</td><td>{{ 'IVA' if t.base.value == 'iva' else 'Subtotal' }}</td><td class="num">{{ t.base_minima|pesos }}</td><td>{{ t.cuenta or 'Sin definir' }}</td><td>{{ t.desde }}{{ ' a ' + t.hasta|string if t.hasta else ' en adelante' }}</td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="suave">Sin tarifas.</p>{% endif %}
+  {% if edita %}<details><summary>Agregar tarifa o cambiar una vigente</summary><form method="post" action="/parametros/tarifas">{{ oculto(csrf) }}
+    <p class="pista">Para cambiar una tarifa, escribe el mismo nombre con la fecha nueva. La anterior se cierra el día antes.</p>
+    <div class="campos"><label>Nombre<input name="nombre" maxlength="120" required></label><label>Porcentaje<input name="porcentaje" inputmode="decimal" required></label>
+    <label>Se calcula sobre<select name="base">{% for b in bases %}<option value="{{ b.value }}">{{ 'IVA' if b.value == 'iva' else 'Subtotal' }}</option>{% endfor %}</select></label><label>Base mínima en pesos<input name="base_minima" value="0" inputmode="decimal"></label>
+    <label>Cuenta contable<input name="cuenta" inputmode="numeric"></label><label>Vigente desde<input type="date" name="desde" required></label></div><div class="acciones"><button>Guardar tarifa</button></div></form></details>{% endif %}
+</section>
+{% endblock %}

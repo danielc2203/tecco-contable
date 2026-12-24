@@ -1,0 +1,12 @@
+{% extends 'base.html' %}{% from 'macros.html' import tabla %}
+{% block titulo %}{{ b.contrato.numero }}{% endblock %}
+{% block contenido %}{% set c = b.contrato %}
+<div class="titulo"><div><h1>{{ c.numero }}</h1><div class="suave">{{ c.tercero.nombre }}, del {{ c.inicio }} al {{ c.fin }}</div></div>{% if puede(ctx.rol, 'registrar') %}<a class="boton secundario" href="/contratos?editar={{ c.id }}">Editar</a>{% endif %}</div>
+<div class="cifras">
+  <div class="tarjeta"><div class="suave">Facturado</div><div class="cifra">{{ b.facturado|pesos }}</div><div class="pequeno suave">Por facturar: {{ b.por_facturar|pesos }}</div></div>
+  <div class="tarjeta"><div class="suave">Costos</div><div class="cifra">{{ b.costos|pesos }}</div><div class="pequeno suave">Resultado: {{ b.resultado|pesos }}</div></div>
+  <div class="tarjeta"><div class="suave">Reservado</div><div class="cifra">{{ b.reservado|pesos }}</div><div class="pequeno suave">Entró al banco: {{ b.cobrado|pesos }}</div></div>
+</div>
+<section class="tarjeta"><h2>Objeto</h2><p>{{ c.objeto }}</p><p class="suave">Valor del contrato antes de IVA: {{ c.valor|pesos }}. Reserva: {% if c.reserva_porcentaje is none %}la general de la empresa{% else %}{{ c.reserva_porcentaje|porcentaje }}{% endif %}.</p></section>
+<section class="tarjeta"><h2>Documentos</h2>{% if b.documentos %}{{ tabla(b.documentos) }}{% else %}<p class="suave">Escoge este contrato al registrar una venta o un gasto y aparecerá aquí.</p>{% endif %}</section>
+{% endblock %}

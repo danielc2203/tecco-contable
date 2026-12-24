@@ -1,0 +1,213 @@
+"""Recorre todas las rutas: ingreso, token, permisos, separación de empresas y cabeceras."""
+
+import uuid
+from decimal import Decimal
+
+import pytest
+from fastapi.routing import APIRoute
+
+from app import banco, contratos, facturas, programados, web, web_automatizacion
+from app import servicios as s
+from app.models import Documento, Extracto, FacturaElectronica, MovimientoBanco, Rol, TipoDocumento
+from tests.conftest import CLAVE, Navegador, nueva_empresa
+from tests.test_automatizacion import contrato, csv_banco, programar, xml_factura
+from tests.test_reglas import Mundo
+
+RUTAS = [
+    (metodo, r.path)
+    for r in web.router.routes + web_automatizacion.router.routes
+    if isinstance(r, APIRoute)
+    for metodo in r.methods
+]
+PUBLICAS = {"/ingresar", "/ingresar/codigo", "/salir"}
+PROPIAS = PUBLICAS | {"/clave", "/segundo-paso", "/segundo-paso/cambiar"}
+
+
+def concreta(ruta: str, id_="1") -> str:
+    if ruta.startswith("/soportes/"):
+        return f"/soportes/{uuid.uuid4()}"
+    return ruta.replace("{formato}", "xml").replace("{id_}", id_).replace(
+        "{pago_id}", "1").replace("{usuario_id}", "999999")  # fmt: skip
+
+
+@pytest.fixture
+def m(ctx):
+    return Mundo(ctx)
+
+
+@pytest.fixture
+def datos(m):
+    """Un registro de cada clase."""
+    c = contrato(m)
+    facturas.importar(m.ctx, "a.xml", xml_factura())
+    banco.importar(m.ctx, m.banco.id, "a.csv", csv_banco(("PAGO", "-5")))
+    p = programar(m)
+    programados.agregar_obligacion(m.ctx, "Renta", s.hoy())
+    contratos.mover_reserva(m.ctx, usar=False, valor=Decimal(5), motivo="x")
+    d = m.radicar()
+    return {"contrato": c, "programado": p, "documento": d}
+
+
+def test_todo_exige_ingresar(nav):
+    for metodo, ruta in RUTAS:
+        if ruta in PUBLICAS:
+            continue
+        r = nav.http.request(metodo, concreta(ruta), follow_redirects=False)
+        # Un POST sin sesión cae en el token; un GET, en el ingreso.
+        assert (r.status_code == 403) or r.headers.get("location") == "/ingresar", (metodo, ruta)
+
+
+def test_todo_envio_exige_el_token(nav, datos):
+    nav.ingresar()
+    envios = [r for metodo, r in RUTAS if metodo == "POST"]
+    assert len(envios) > 30
+    for ruta in envios:
+        for cuerpo in ({}, {"csrf": "falso"}):
+            assert nav.http.post(concreta(ruta), data=cuerpo).status_code == 403, ruta
+
+
+def test_cada_rol_solo_hace_lo_suyo(m, datos):
+    ctx = m.ctx
+    prohibidas = {
+        Rol.CONTADOR: [
+            "/facturas/1/descartar", "/banco/movimientos/1/explicar", "/contratos", "/programados",
+            "/programados/1", "/reserva/porcentaje", "/reserva/movimientos",
+            "/banco/movimientos/1/deshacer", "/banco/extractos/1/borrar", "/documentos/1/recibo",
+        ],
+        Rol.APROBADOR: [
+            "/facturas/1/descartar", "/banco/movimientos/1/explicar", "/contratos", "/programados",
+            "/reserva/movimientos", "/calendario", "/calendario/1", "/calendario/1/borrar",
+        ],
+        Rol.OPERADOR: [
+            "/reserva/porcentaje", "/reserva/movimientos", "/calendario", "/calendario/1/borrar",
+            "/documentos/1/aprobar", "/equipo/1", "/aprobaciones",
+        ],
+    }  # fmt: skip
+    campos = {
+        "motivo": "x", "reserva": "10", "accion": "usar", "valor": "1",
+        "tercero_id": m.proveedor.id, "numero": "9", "objeto": "x", "inicio": s.hoy(),
+        "fin": s.hoy(), "tipo": "factura_recibida",
+        "concepto_id": m.gasto.id, "descripcion": "x", "subtotal": "5", "dia": "1", "nombre": "x",
+        "vence": s.hoy(), "fecha": s.hoy(), "rol": "administrador", "cantidad": "1",
+    }  # fmt: skip
+    for rol, rutas in prohibidas.items():
+        correo = f"{rol.value}@ejemplo.co"
+        usuario = s.agregar_usuario(ctx, correo=correo, nombre="X", rol=rol, clave=CLAVE)
+        usuario.debe_cambiar_clave = False
+        ctx.db.commit()
+        nav = Navegador()
+        nav.ingresar(correo)
+        nav.activar_segundo_paso(correo)
+        for ruta in rutas:
+            assert nav.enviar(ruta, **campos).status_code == 403, (rol, ruta)
+        for metodo, ruta in RUTAS:
+            if metodo == "GET" and ruta not in PROPIAS and "{" not in ruta:
+                assert nav.ver(ruta).status_code in (200, 403), (rol, ruta)
+    assert ctx.db.get(Documento, datos["documento"].id).estado.value == "radicada"
+    # Un operador crea contratos, pero no decide cuánto se guarda.
+    nav = Navegador()
+    nav.ingresar("operador@ejemplo.co")
+    assert nav.enviar("/contratos", **campos).status_code == 403
+    assert "Contrato guardado" in nav.enviar("/contratos", **{**campos, "reserva": ""}).text
+
+
+def test_otra_empresa_no_ve_ni_toca_nada(m, datos, db):
+    ajeno = nueva_empresa(db, nit="800197268-4", correo="otra@ejemplo.co")
+    nav = Navegador()
+    nav.ingresar("otra@ejemplo.co")
+    campos = {
+        "motivo": "x", "ficha": str(uuid.uuid4()), "documento_id": "1", "pago_id": "1",
+        "cumplida": "true", "fecha": str(s.hoy()), "numero": "1", "rol": "contador",
+    }  # fmt: skip
+    for metodo, ruta in RUTAS:
+        if "{" not in ruta:
+            if metodo == "GET" and ruta not in PROPIAS:
+                texto = nav.ver(ruta).text
+                for secreto in ("Proveedor SAS", "C-1", "Bodega 7", "FV-1", "Renta"):
+                    assert secreto not in texto, (ruta, secreto)
+            continue
+        if metodo == "GET":
+            r = nav.ver(concreta(ruta))
+        else:
+            archivos = {"archivo": ("a.pdf", b"%PDF-", "x")} if "soportes" in ruta else None
+            r = nav.enviar(concreta(ruta), archivos=archivos, **campos)
+        assert r.status_code == 404, (metodo, ruta)
+    # Tampoco usando sus registros dentro de un formulario propio.
+    for modelo, id_ in ((MovimientoBanco, 1), (Extracto, 1), (FacturaElectronica, 1)):
+        with pytest.raises(s.NoExiste):
+            ajeno.obtener(modelo, id_)
+    suyo = Mundo(ajeno)
+    for campo in ({"contrato_id": 1}, {"factura_id": 1}, {"tercero_id": m.proveedor.id}):
+        with pytest.raises(s.NoExiste):
+            suyo.radicar(**campo)
+        db.rollback()
+    with pytest.raises(s.NoExiste):
+        banco.importar(ajeno, m.banco.id, "a.csv", csv_banco(("X", "5")))
+
+
+def test_paginas_nuevas_y_texto_ajeno_sin_ejecutar(nav, m):
+    nav.ingresar()
+    malo = "&lt;script&gt;alert(1)&lt;/script&gt;"
+    xml = xml_factura(emisor=("830000000", "0", malo), item=malo)
+    r = nav.enviar(
+        "/facturas", archivos=[("archivos", ("<img src=x>.xml", xml, "text/xml")),
+                               ("archivos", ("<img src=x>.zip", b"nada", "text/xml"))],
+    )  # fmt: skip
+    assert "Por revisar" in r.text and "No se cargó" in r.text and "<img src=x>" not in r.text
+    r = nav.ver("/facturas/1/registrar")
+    assert "tercero nuevo" in r.text and "<script>" not in r.text and "&lt;script&gt;" in r.text
+    descarga = nav.ver("/facturas/1/xml")
+    assert descarga.content == xml
+    assert descarga.headers["content-disposition"].startswith("attachment")
+    assert descarga.headers["x-content-type-options"] == "nosniff"
+    assert nav.ver("/facturas/1/pdf").status_code == 404
+    r = nav.enviar(
+        "/banco/extractos", banco_id=m.banco.id,
+        archivos={"archivo": ("a.csv", csv_banco(("<script>x</script>", "-5")), "text/csv")},
+    )  # fmt: skip
+    assert "nuevos: 1" in r.text and "<script>" not in r.text
+
+
+def test_recorrido_de_factura_nueva(nav, m):
+    """Tercero desconocido: crear tercero, volver a la factura, registrar y aprobar."""
+    nav.ingresar()
+    nav.enviar("/facturas", archivos={"archivos": ("a.xml", xml_factura(
+        emisor=("830000000", "0", "Nuevo SAS")), "text/xml")})  # fmt: skip
+    r = nav.enviar(
+        "/terceros", factura_id="1", tipo_identificacion="NIT",
+        identificacion=f"830000000-{s.digito_verificacion('830000000')}", nombre="Nuevo SAS",
+        obligado_a_facturar="si",
+    )  # fmt: skip
+    assert r.url.path == "/facturas/1/registrar" and "1.000.000" in r.text
+    tercero = m.ctx.db.scalar(s.select(s.Tercero.id).where(s.Tercero.nombre == "Nuevo SAS"))
+    dia = s.hoy().isoformat()
+    campos = dict(
+        clase="por_pagar", ficha=str(uuid.uuid4()), tipo=TipoDocumento.FACTURA_RECIBIDA.value,
+        tercero_id=tercero, concepto_id=m.gasto.id, numero="FV-1", descripcion="Hosting",
+        fecha=dia, vence=dia, iva="190.000", factura_id="1",
+    )  # fmt: skip
+    r = nav.enviar("/documentos/guardar", subtotal="2.000.000", **campos)
+    assert r.status_code == 422 and "factura electrónica" in r.text
+    r = nav.enviar("/documentos/guardar", subtotal="1.000.000", **campos)
+    assert "comprobar en la DIAN" in r.text
+    assert "No hay facturas por registrar" in nav.ver("/facturas").text
+    assert "Aprobada" in r.text or "Aprobación" in r.text
+
+
+def test_entradas_absurdas_no_dan_error_del_servidor(nav, datos):
+    nav.ingresar()
+    for ruta in ("/facturas/99999999999999999999/xml", "/contratos/99999999999999999999",
+                 "/contratos?editar=99999999999", "/informes?desde=x&hasta=y", "/informes?desde=9",
+                 "/facturas/1/html", "/contratos/-1", "/documentos?q=%00"):  # fmt: skip
+        assert nav.ver(ruta).status_code in (200, 404, 422), ruta
+    basura = {k: "\x00'\"><x" for k in (
+        "banco_id", "tercero_id", "concepto_id", "valor", "subtotal", "iva", "dia", "plazo",
+        "hasta", "vence", "inicio", "fin", "reserva", "motivo", "nombre", "numero", "objeto",
+        "tipo", "accion", "ficha", "documento_id", "pago_id", "descripcion", "factura_id",
+        "contrato_id", "id", "correo", "clave", "referencia", "fecha",
+    )}  # fmt: skip
+    for metodo, ruta in RUTAS:
+        if metodo == "POST" and ruta not in PROPIAS:
+            for cuerpo in (basura, {}):
+                r = nav.enviar(concreta(ruta), **cuerpo)
+                assert r.status_code < 500, (ruta, r.status_code)

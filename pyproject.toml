@@ -1,0 +1,40 @@
+[project]
+name = "tecco-contable"
+version = "0.1.0"
+description = "Software contable de TECCO IA"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi",
+  "uvicorn[standard]",
+  "sqlalchemy>=2",
+  "psycopg[binary]>=3",
+  "alembic",
+  "jinja2",
+  "python-multipart",
+  "itsdangerous",
+  "argon2-cffi",
+  "pydantic-settings",
+  "openpyxl",
+  "tzdata>=2026.6",
+  "pyotp>=2.12.5",
+  "segno>=1.6.6",
+  "cryptography>=51.0.1",
+  "defusedxml>=0.7.1",
+]
+
+[dependency-groups]
+dev = ["pytest", "httpx", "ruff"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["B008"]

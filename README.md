@@ -16,7 +16,8 @@ docker compose up -d --build
 docker compose exec app python -m app.cli   # crea la empresa y tu usuario
 ```
 
-Abre http://localhost:8000.
+Abre http://localhost:8000. Para verlo con datos ficticios, usa `python -m app.demo` en vez de
+`app.cli`; exige una base vacía.
 
 Primeros pasos: crea los conceptos y el banco en «Conceptos y retenciones», luego los terceros.
 Las cuentas contables y las tarifas de retención las define el contador; no viene ninguna cargada.
@@ -38,11 +39,64 @@ Para correrlo sin Docker, define `DATABASE_URL` en `.env`. Las pruebas usan
 - Cada dato pertenece a una empresa, y PostgreSQL rechaza enlaces entre empresas distintas.
 - Quien está obligado a facturar no puede entregar cuenta de cobro.
 - Una cuenta por pagar necesita aprobación antes de pagarse. Se puede exigir más de una persona.
+- El ingreso pide contraseña y un código del celular, sin excepción.
 - Los pagos y el historial no se editan ni se borran. Un error se corrige con un reverso.
 - Las retenciones guardan la tarifa del momento; un cambio posterior no altera lo registrado.
+- Una factura leída del XML solo se registra con el tercero, el número, la fecha y el total que trae.
+- Lo que registra una tarea queda marcado y las compras esperan aprobación.
+- Una cuenta programada no se aprueba hasta tener el número del documento real.
+- Cada línea del extracto respalda un solo pago. Lo dudoso lo decide una persona.
+- La reserva se calcula sobre la venta sin IVA, en proporción a lo cobrado, y su libro no se edita.
 - El dinero se guarda como decimal exacto. Las retenciones se redondean al peso.
+
+## Lo que hace solo
+
+- **Facturas electrónicas:** lee XML y ZIP de la DIAN (anexo técnico 1.9). Si el tercero tiene una
+  factura anterior, repite el concepto y las retenciones vigentes. Leer el XML no prueba que sea
+  auténtico: cada documento enlaza la consulta del CUFE en la DIAN.
+- **Banco:** lee extractos en CSV o Excel y concilia lo que solo tiene una opción posible.
+- **Cuentas programadas:** el servicio `tareas` las registra cada mes (`python -m app.tareas`).
+- **Avisos:** vencimientos, documento soporte, recibo de compras a crédito, contratos y calendario.
+
+Todavía no emite facturas ni documentos soporte, no lee notas crédito y no liquida nómina.
+
+## Publicarlo en un servidor
+
+1. En `.env`, usa `COOKIE_SEGURA=true` y un `PUERTO` libre, por ejemplo `8100`.
+2. `docker compose up -d --build`. La aplicación solo escucha en `127.0.0.1` y la base no publica puertos.
+3. Copia `despliegue/nginx.conf` como un sitio nuevo y ejecuta `nginx -t` antes de recargar.
+4. Pide el certificado con el comando que está al inicio de ese archivo.
+
+## Dar o recuperar el acceso de un administrador
+
+`docker compose exec app python -m app.administrador --nit NIT --correo CORREO --nombre NOMBRE`
+imprime una contraseña temporal. El sistema obliga a cambiarla al entrar. Si la persona perdió el
+celular y sus códigos de recuperación, agrega `--quitar-segundo-paso`.
+
+## Copias de seguridad
+
+`despliegue/respaldo.sh` guarda la base, los soportes y el `.env` en `/var/backups/tecco-contable`
+y conserva 30 días. Para programarlo cada día, copia `tecco-contable-respaldo.service` y `.timer` a
+`/etc/systemd/system` y ejecuta `systemctl enable --now tecco-contable-respaldo.timer`.
+
+- `despliegue/probar-respaldo.sh ARCHIVO` lo restaura en una base temporal y cuenta lo que hay.
+- `despliegue/traer-respaldos.sh usuario@servidor` lo copia a un Mac, que conserva 90 días.
+
+El archivo contiene las claves del sistema: trátalo como una contraseña. Para restaurar en un
+servidor nuevo, con el código ya clonado:
+
+```bash
+tar -xzf contable-FECHA.tar.gz && mv env .env
+docker compose up -d --wait db
+docker compose exec -T db pg_restore -U contable -d contable --exit-on-error < base.dump
+docker compose up -d --build
+docker compose exec -T app tar -C /datos -xf - < soportes.tar
+```
+
+`SECRET_KEY` cifra el segundo paso. Si la cambias, hay que restablecer a cada persona con
+`--quitar-segundo-paso`.
 
 ## Antes de usarlo en producción
 
 - Publicarlo con HTTPS detrás de un proxy y con `COOKIE_SEGURA=true`.
-- Programar copias de seguridad de la base y de la carpeta de soportes, y probar restaurarlas.
+- Programar las copias de seguridad y probar que se restauran.

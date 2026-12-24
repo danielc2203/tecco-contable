@@ -1,0 +1,25 @@
+{% extends 'base.html' %}{% from 'macros.html' import oculto %}
+{% block titulo %}Terceros{% endblock %}
+{% block contenido %}
+<div class="titulo"><h1>Terceros</h1></div>
+{% if factura %}<p class="nota">La factura {{ factura.numero }} es de un tercero nuevo. Revisa sus datos y guarda para seguir con el registro. Los datos de pago no vienen en la factura: confírmalos con el tercero.</p><br>{% endif %}
+{% if puede(ctx.rol, 'registrar') %}
+<form class="tarjeta" method="post" action="/terceros">{{ oculto(csrf) }}{% if editando %}<input type="hidden" name="id" value="{{ editando.id }}">{% endif %}
+  {% if factura %}<input type="hidden" name="factura_id" value="{{ factura.id }}">{% endif %}
+  <h2>{{ 'Editar ' + editando.nombre if editando else 'Agregar cliente, proveedor o contratista' }}</h2>
+  <div class="campos">
+    <label>Tipo de identificación<select name="tipo_identificacion" required><option value="">Escoge</option>{% for t in tipos %}<option {% if t == v.tipo_identificacion %}selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>
+    <label>Identificación <span class="pista">El NIT lleva guion y dígito</span><input name="identificacion" value="{{ v.identificacion }}" required></label>
+    <label>Nombre o razón social<input name="nombre" value="{{ v.nombre }}" maxlength="200" required></label>
+    <label>Correo<input type="email" name="correo" value="{{ v.correo }}"></label>
+    <label class="ancho">Datos de pago <span class="pista">Banco, tipo y número de cuenta</span><input name="datos_pago" value="{{ v.datos_pago }}" maxlength="300"></label>
+    <fieldset class="ancho"><legend>¿Está obligado a facturar? <span class="pista">Se confirma en su RUT</span></legend>
+      <label class="opcion"><input type="radio" name="obligado_a_facturar" value="si" required {% if v and v.obligado_a_facturar is sameas true %}checked{% endif %}>Sí, entrega factura electrónica</label>
+      <label class="opcion"><input type="radio" name="obligado_a_facturar" value="no" {% if v and v.obligado_a_facturar is sameas false %}checked{% endif %}>No, entrega cuenta de cobro</label></fieldset>
+  </div>
+  <div class="acciones"><button>Guardar</button>{% if editando %}<a class="boton secundario" href="/terceros">Cancelar</a>{% endif %}</div>
+</form>{% endif %}
+{% if not factura %}<section class="tarjeta">{% if lista %}<div class="tabla"><table><thead><tr><th>Nombre</th><th>Identificación</th><th>Entrega</th><th>Correo</th><th></th></tr></thead><tbody>
+  {% for t in lista %}<tr><td>{{ t.nombre }}</td><td>{{ t.tipo_identificacion }} {{ t.identificacion }}</td><td>{{ 'Factura' if t.obligado_a_facturar else 'Cuenta de cobro' }}</td><td>{{ t.correo }}</td><td>{% if puede(ctx.rol, 'registrar') %}<a href="/terceros?editar={{ t.id }}">Editar</a>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}<p class="suave">Todavía no hay terceros.</p>{% endif %}</section>{% endif %}
+{% endblock %}

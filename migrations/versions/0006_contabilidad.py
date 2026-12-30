@@ -23,6 +23,7 @@ def upgrade() -> None:
                 "pago",
                 "caja",
                 "nomina",
+                "anulacion_nomina",
                 "manual",
                 "reverso",
                 "cierre",

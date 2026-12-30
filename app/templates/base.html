@@ -26,6 +26,7 @@
     <a href="/programados" {% if ruta.startswith('/programados') %}class="actual"{% endif %}>Cuentas programadas</a>
     <a href="/calendario" {% if ruta.startswith('/calendario') %}class="actual"{% endif %}>Calendario</a>
     <a href="/informes" {% if ruta == '/informes' %}class="actual"{% endif %}>Informes</a>
+    {% if puede(ctx.rol, 'ver_nomina') %}<a href="/nomina" {% if ruta.startswith('/nomina') %}class="actual"{% endif %}>Nómina</a>{% endif %}
     {% if puede(ctx.rol, 'libros') %}<a href="/contabilidad" {% if ruta.startswith('/contabilidad') %}class="actual"{% endif %}>Contabilidad</a>{% endif %}
     <a href="/terceros" {% if ruta == '/terceros' %}class="actual"{% endif %}>Terceros</a>
     <a href="/cuentas" {% if ruta.startswith('/cuentas') %}class="actual"{% endif %}>Plan de cuentas</a>

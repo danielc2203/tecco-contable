@@ -202,6 +202,8 @@ def _ver_comprobante(request, ctx, id_, error=None):
     enlace = {
         TipoAsiento.DOCUMENTO: f"/documentos/{a.origen_id}",
         TipoAsiento.ANULACION: f"/documentos/{a.origen_id}",
+        TipoAsiento.NOMINA: f"/nomina/{a.origen_id}",
+        TipoAsiento.ANULACION_NOMINA: f"/nomina/{a.origen_id}",
         TipoAsiento.CAJA: "/movimientos",
         TipoAsiento.REVERSO: f"/contabilidad/comprobantes/{a.origen_id}",
     }.get(a.tipo)

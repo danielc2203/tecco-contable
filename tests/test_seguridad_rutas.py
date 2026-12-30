@@ -12,12 +12,14 @@ from app import (
     contabilidad,
     contratos,
     facturas,
+    nomina,
     plan,
     programados,
     web,
     web_automatizacion,
     web_contabilidad,
     web_emision,
+    web_nomina,
 )
 from app import servicios as s
 from app.models import (
@@ -28,15 +30,17 @@ from app.models import (
     Rol,
     TipoCaja,
     TipoDocumento,
+    TipoNomina,
 )
 from tests.conftest import CLAVE, Navegador, nueva_empresa
 from tests.test_automatizacion import contrato, csv_banco, programar, xml_factura
 from tests.test_emision import facturar, preparar
+from tests.test_nomina import emplear
 from tests.test_reglas import Mundo
 
 RUTAS = [
     (metodo, r.path)
-    for modulo in (web, web_automatizacion, web_emision, web_contabilidad)
+    for modulo in (web, web_automatizacion, web_emision, web_contabilidad, web_nomina)
     for r in modulo.router.routes
     if isinstance(r, APIRoute)
     for metodo in r.methods
@@ -81,6 +85,8 @@ def datos(m):
             contabilidad.Renglon("110505", None, Decimal(0), Decimal(7)),
         ],
     )  # fmt: skip
+    emplear(m, m.tercero("Empleada secreto", "CC", "1000222", False))
+    nomina.crear(m.ctx, TipoNomina.MENSUAL, s.hoy().year, s.hoy().month)
     return {"contrato": c, "programado": p, "documento": d}
 
 
@@ -112,9 +118,13 @@ def test_cada_rol_solo_hace_lo_suyo(m, datos):
             "/emision/nueva", "/emision/1/firmar", "/emision/1/enviar", "/emision/1/registrar",
             "/emision/1/anular", "/emision/software", "/emision/preparar-pruebas",
             "/movimientos", "/movimientos/1/reversar", "/contabilidad/reabrir",
-            "/banco/movimientos/1/unir-caja",
+            "/banco/movimientos/1/unir-caja", "/nomina/1/aprobar", "/nomina/1/anular",
+            "/nomina/1/pagar", "/nomina/1/planilla",
         ],
         Rol.APROBADOR: [
+            "/nomina", "/nomina/empleados", "/nomina/empleados/1/liquidar", "/nomina/exoneracion",
+            "/nomina/volantes/1", "/nomina/volantes/1/quitar", "/nomina/1/recalcular",
+            "/nomina/1/borrar", "/nomina/1/anular", "/nomina/1/pagar", "/nomina/1/planilla",
             "/movimientos", "/movimientos/1/reversar", "/contabilidad/reabrir", "/cuentas/basico",
             "/contabilidad/contabilizar", "/contabilidad/ajustes", "/contabilidad/cerrar",
             "/contabilidad/cerrar-ano", "/contabilidad/comprobantes",
@@ -124,6 +134,10 @@ def test_cada_rol_solo_hace_lo_suyo(m, datos):
             "/emision/nueva", "/emision/1/registrar", "/emision/ajustes", "/emision/numeraciones",
         ],
         Rol.OPERADOR: [
+            "/nomina", "/nomina/empleados", "/nomina/empleados/1/liquidar", "/nomina/exoneracion",
+            "/nomina/volantes/1", "/nomina/volantes/1/quitar", "/nomina/1/recalcular",
+            "/nomina/1/borrar", "/nomina/1/anular", "/nomina/1/pagar", "/nomina/1/planilla",
+            "/nomina/1/aprobar",
             "/movimientos/1/reversar", "/contabilidad/reabrir", "/cuentas/basico",
             "/contabilidad/contabilizar", "/contabilidad/ajustes", "/contabilidad/cerrar",
             "/contabilidad/cerrar-ano", "/contabilidad/comprobantes",
@@ -156,6 +170,15 @@ def test_cada_rol_solo_hace_lo_suyo(m, datos):
         for metodo, ruta in RUTAS:
             if metodo == "GET" and ruta not in PROPIAS and "{" not in ruta:
                 assert nav.ver(ruta).status_code in (200, 403), (rol, ruta)
+    # Quien solo registra no ve sueldos ni libros.
+    nav = Navegador()
+    nav.ingresar("operador@ejemplo.co")
+    for ruta in (
+        "/nomina", "/nomina/1", "/nomina/volantes/1", "/nomina/volantes/1/pdf", "/nomina/1/excel",
+        "/nomina/empleados", "/contabilidad", "/contabilidad/diario", "/contabilidad/excel",
+        "/contabilidad/comprobantes/1", "/contabilidad/auxiliar", "/contabilidad/estados",
+    ):  # fmt: skip
+        assert nav.ver(ruta).status_code == 403, ruta
     assert ctx.db.get(Documento, datos["documento"].id).estado.value == "radicada"
     # Un operador crea contratos, pero no decide cuánto se guarda.
     nav = Navegador()
@@ -263,6 +286,8 @@ def test_entradas_absurdas_no_dan_error_del_servidor(nav, datos):
                  "/facturas/1/html", "/contabilidad/diario?desde=9",
                  "/contabilidad/auxiliar?cuenta=%00",
                  "/contabilidad/auxiliar?cuenta=1&tercero=x", "/movimientos?desde=x",
+                 "/nomina/99999999999999999999",
+                 "/nomina/empleados?editar=9999", "/nomina/volantes/99999999999/pdf",
                  "/contabilidad/balance?nivel=x", "/contabilidad/excel?desde=x",
                  "/contabilidad/comprobantes/99999999999999999999", "/contratos/-1",
                  "/documentos?q=%00"):  # fmt: skip
@@ -274,7 +299,8 @@ def test_entradas_absurdas_no_dan_error_del_servidor(nav, datos):
         "contrato_id", "id", "correo", "clave", "referencia", "fecha", "cantidad", "precio",
         "unidad", "codigo", "tarifas", "medio_pago", "municipio", "primero", "ultimo",
         "software_id", "pin", "cuenta", "papel", "debito", "credito", "tercero", "detalle", "ano",
-        "destino_id", "caja_id",
+        "destino_id", "caja_id", "salario", "riesgo", "mes", "vivienda", "tipo_contrato",
+        "dias_vacaciones", "horas_extra_diurna", "valores_comisiones", "cargo",
     )}  # fmt: skip
     for metodo, ruta in RUTAS:
         if metodo == "POST" and ruta not in PROPIAS:

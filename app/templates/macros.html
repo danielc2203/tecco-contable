@@ -30,3 +30,4 @@
 {% macro periodo(desde, hasta) %}<label>Desde<input type="date" name="desde" value="{{ desde }}" required></label><label>Hasta<input type="date" name="hasta" value="{{ hasta }}" required></label>{% endmacro %}
 {% macro lista_cuentas(cuentas) %}<datalist id="cuentas">{% for c in cuentas %}<option value="{{ c.codigo }}">{{ c.nombre }}</option>{% endfor %}</datalist>{% endmacro %}
 {% macro saldo(v) %}{% if v < 0 %}{{ (-v)|pesos }} <span class="suave" title="Saldo crédito">Cr</span>{% else %}{{ v|pesos }}{% if v %} <span class="suave" title="Saldo débito">Db</span>{% endif %}{% endif %}{% endmacro %}
+{% macro estado_nomina(x) %}{% set e = x.nomina.estado.value %}<span class="estado {{ 'radicada' if e == 'borrador' else 'rechazada' if e == 'anulada' else 'pagada' if x.pagada else 'pendiente' }}">{{ 'Pagada' if e == 'aprobada' and x.pagada else e|capitalize }}</span>{% endmacro %}

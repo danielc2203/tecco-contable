@@ -1,0 +1,18 @@
+{% extends 'base.html' %}{% from 'macros.html' import oculto %}
+{% block titulo %}{{ v.empleado.tercero.nombre }}{% endblock %}
+{% block contenido %}
+{% macro lineas(titulo, filas, total) %}{% if filas %}<h2 class="aparte">{{ titulo }}</h2><div class="tabla"><table><tbody>{% for q in filas %}<tr><td>{{ q.nombre }}{% if q.cantidad %} <span class="suave">{{ q.cantidad }}</span>{% endif %}</td><td class="num">{{ q.valor|pesos }}</td></tr>{% endfor %}<tr class="neto"><td>Total</td><td class="num">{{ total|pesos }}</td></tr></tbody></table></div>{% endif %}{% endmacro %}
+<div class="titulo"><h1>{{ v.empleado.tercero.nombre }}</h1><div class="grupo"><a class="boton secundario" href="/nomina/volantes/{{ v.id }}/pdf">Desprendible PDF</a><a class="boton secundario" href="/nomina/{{ v.nomina_id }}">Volver</a></div></div>
+<div class="{{ 'columnas' if edita }}"><section class="tarjeta"><p class="suave">{{ x.nombre }}. {{ v.empleado.cargo }}, {{ v.empleado.salario|pesos }} al mes.</p>
+<div class="suave">Neto a pagar</div><div class="cifra">{{ r.neto|pesos }}</div>
+{% for a in r.avisos %}<p class="nota">{{ a }}.</p>{% endfor %}
+{{ lineas('Devengado', r.devengos, r.devengado) }}{{ lineas('Deducciones', r.deducciones, r.deducido) }}{{ lineas('Aportes de la empresa', r.aportes, r.aportes|sum(attribute='valor')) }}{{ lineas('Prestaciones que se acumulan', r.provisiones, r.provisiones|sum(attribute='valor')) }}
+{% if r.datos.ibc %}<p class="pista">Base de seguridad social: {{ (r.datos.ibc|int)|pesos }}. Riesgos: {{ (r.datos.ibc_riesgos|int)|pesos }}. Caja: {{ (r.datos.ibc_caja|int)|pesos }}.</p>{% elif r.datos.base %}<p class="pista">Base: {{ (r.datos.base|int)|pesos }}.</p>{% endif %}
+<p><strong>Costo para la empresa: {{ r.costo|pesos }}</strong></p></section>
+{% if edita and puede(ctx.rol, 'nomina') %}<div><form class="tarjeta" method="post" action="/nomina/volantes/{{ v.id }}">{{ oculto(csrf) }}<h2>Novedades</h2><div class="apilado">
+{% if dias %}<details {% if v.novedades.dias %}open{% endif %}><summary>Días no trabajados</summary><div class="apilado">{% for c, d in dias.items() %}<label>{{ d[0] }}<input name="dias_{{ c }}" value="{{ escrito['dias_' ~ c] }}" inputmode="numeric" maxlength="2"></label>{% endfor %}</div></details>{% endif %}
+{% if horas %}<details {% if v.novedades.horas %}open{% endif %}><summary>Horas extras y recargos</summary><div class="apilado">{% for c, h in horas.items() %}<label>{{ h[0] }} <span class="pista">Horas</span><input name="horas_{{ c }}" value="{{ escrito['horas_' ~ c] }}" inputmode="decimal" maxlength="6"></label>{% endfor %}</div></details>{% endif %}
+{% for c, nombre in valores.items() %}<label>{{ nombre }}<input name="valores_{{ c }}" value="{{ escrito['valores_' ~ c] }}" inputmode="decimal"></label>{% endfor %}</div>
+<div class="acciones"><button>Guardar y calcular</button></div></form>
+{% if x.nomina.volantes|length > 1 %}<form method="post" action="/nomina/volantes/{{ v.id }}/quitar">{{ oculto(csrf) }}<button class="peligro">Quitar de esta nómina</button></form>{% endif %}</div>{% endif %}</div>
+{% endblock %}

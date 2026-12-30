@@ -18,6 +18,7 @@ from sqlalchemy.orm import selectinload
 from app import banco, plan
 from app import servicios as s
 from app.exportar import _hoja
+from app.liquidacion import Resultado
 from app.models import (
     Asiento,
     Clase,
@@ -27,14 +28,18 @@ from app.models import (
     Documento,
     Empresa,
     Estado,
+    EstadoNomina,
     MovimientoBanco,
     MovimientoCaja,
+    Nomina,
     Pago,
     Partida,
     Tercero,
     TipoAsiento,
     TipoCaja,
     TipoDocumento,
+    TipoNomina,
+    Volante,
 )
 
 CERO = Decimal(0)
@@ -49,13 +54,48 @@ PAPELES: dict[str, tuple[str, str]] = {
     "retencion_por_pagar": ("Retenciones que practicamos, si la tarifa no trae cuenta", "236540"),
     "utilidad": ("Utilidad del ejercicio", "360505"),
     "perdida": ("Pérdida del ejercicio", "361005"),
+    "gasto_sueldos": ("Gasto: sueldos", "510506"),
+    "gasto_extras": ("Gasto: horas extras y recargos", "510515"),
+    "gasto_comisiones": ("Gasto: comisiones", "510518"),
+    "gasto_bonificaciones": ("Gasto: bonificaciones", "510548"),
+    "gasto_auxilio": ("Gasto: auxilio de transporte", "510527"),
+    "gasto_incapacidades": ("Gasto: incapacidades y licencias", "510524"),
+    "gasto_indemnizaciones": ("Gasto: indemnizaciones", "510560"),
+    "gasto_cesantias": ("Gasto: cesantías", "510530"),
+    "gasto_intereses": ("Gasto: intereses sobre cesantías", "510533"),
+    "gasto_prima": ("Gasto: prima de servicios", "510536"),
+    "gasto_vacaciones": ("Gasto: vacaciones", "510539"),
+    "gasto_riesgos": ("Gasto: riesgos laborales", "510568"),
+    "gasto_salud": ("Gasto: salud", "510569"),
+    "gasto_pension": ("Gasto: pensión", "510570"),
+    "gasto_caja": ("Gasto: caja de compensación", "510572"),
+    "gasto_icbf": ("Gasto: ICBF", "510575"),
+    "gasto_sena": ("Gasto: SENA", "510578"),
+    "deuda_salarios": ("Por pagar: salarios", "250505"),
+    "deuda_cesantias": ("Por pagar: cesantías", "251010"),
+    "deuda_intereses": ("Por pagar: intereses sobre cesantías", "251505"),
+    "deuda_prima": ("Por pagar: prima de servicios", "252005"),
+    "deuda_vacaciones": ("Por pagar: vacaciones", "252505"),
+    "deuda_salud": ("Por pagar: EPS", "237005"),
+    "deuda_riesgos": ("Por pagar: riesgos laborales", "237006"),
+    "deuda_parafiscales": ("Por pagar: caja, SENA e ICBF", "237010"),
+    "deuda_pension": ("Por pagar: pensión", "238030"),
+    "deuda_retencion": ("Por pagar: retención sobre salarios", "236505"),
+    "deuda_otras_deducciones": ("Otras deducciones a empleados", "238095"),
 }
+MESES = (
+    "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre",
+    "octubre", "noviembre", "diciembre",
+)  # fmt: skip
+PRESTACIONES = ("cesantias", "intereses", "prima", "vacaciones")
+PARAFISCALES = ("caja", "sena", "icbf")
 NOMBRES_TIPO = {
     TipoAsiento.DOCUMENTO: "Documento",
     TipoAsiento.ANULACION: "Anulación",
     TipoAsiento.PAGO: "Pago",
     TipoAsiento.CAJA: "Entrada o salida",
     TipoAsiento.NOMINA: "Nómina",
+    TipoAsiento.ANULACION_NOMINA: "Anulación de nómina",
     TipoAsiento.MANUAL: "Manual",
     TipoAsiento.REVERSO: "Reverso",
     TipoAsiento.CIERRE: "Cierre anual",
@@ -266,8 +306,61 @@ def _de_caja(m: MovimientoCaja, cuentas: _Cuentas) -> Borrador:
     reversa = -1 if m.reversa_de else 1
     for x in m.contrapartidas:
         cuenta = cuentas.revisar(x["cuenta"], m.descripcion)
-        b.mover(cuenta, -signo * reversa * Decimal(x["valor"]), m.tercero_id)
+        b.mover(cuenta, -signo * reversa * Decimal(x["valor"]), x["tercero_id"])
     return b
+
+
+def deuda_de(clave: str) -> str:
+    return "deuda_parafiscales" if clave in PARAFISCALES else f"deuda_{clave}"
+
+
+def _provisionado(ctx: s.Contexto, cuenta: str, tercero_id: int) -> Decimal:
+    return ctx.db.scalar(
+        select(func.coalesce(func.sum(Partida.credito - Partida.debito), 0)).where(
+            Partida.empresa_id == ctx.empresa.id, Partida.cuenta == cuenta,
+            Partida.tercero_id == tercero_id,
+        )
+    )  # fmt: skip
+
+
+def _de_nomina(ctx: s.Contexto, n: Nomina, cuentas: _Cuentas) -> Borrador:
+    b = Borrador(n.hasta, nombre_nomina(n))
+    for v in n.volantes:
+        r, quien = Resultado.leer(v.calculo), v.empleado.tercero_id
+        for x in r.devengos:
+            if x.clave == "vacaciones_pagadas":
+                b.mover(cuentas.papel("deuda_vacaciones"), x.valor, quien)
+            elif x.clave not in PRESTACIONES:
+                b.mover(cuentas.papel(f"gasto_{x.clave}"), x.valor, quien)
+            elif n.tipo != TipoNomina.FINAL:
+                b.mover(cuentas.papel(f"deuda_{x.clave}"), x.valor, quien)
+            else:
+                # Al terminar el contrato, lo que no se había acumulado es gasto.
+                deuda = cuentas.papel(f"deuda_{x.clave}")
+                acumulado = _provisionado(ctx, deuda, quien)
+                b.mover(deuda, acumulado, quien)
+                b.mover(cuentas.papel(f"gasto_{x.clave}"), x.valor - acumulado, quien)
+        for x in r.deducciones:
+            b.mover(cuentas.papel(deuda_de(x.clave)), -x.valor, quien)
+        for x in r.aportes + r.provisiones:
+            b.mover(cuentas.papel(f"gasto_{x.clave}"), x.valor, quien)
+            b.mover(cuentas.papel(deuda_de(x.clave)), -x.valor, quien)
+        b.mover(cuentas.papel("deuda_salarios"), -v.neto, quien)
+    return b
+
+
+def nombre_nomina(n: Nomina) -> str:
+    mes = f"{MESES[n.hasta.month - 1]} de {n.hasta.year}"
+    if n.tipo == TipoNomina.MENSUAL:
+        return f"Nómina de {mes}"
+    if n.tipo == TipoNomina.PRIMA:
+        return (
+            f"Prima de servicios, {'primer' if n.hasta.month < 7 else 'segundo'} semestre de "
+            + (str(n.hasta.year))
+        )
+    if n.tipo == TipoNomina.CESANTIAS:
+        return f"Cesantías e intereses de {n.hasta.year}"
+    return f"Liquidación final de {n.volantes[0].empleado.tercero.nombre}"
 
 
 @dataclass
@@ -332,6 +425,33 @@ def _por_contabilizar(ctx: s.Contexto) -> Iterator[tuple[TipoAsiento, int, str, 
         )
     ):
         yield (TipoAsiento.CAJA, m.id, m.descripcion, "/movimientos", lambda c, m=m: _de_caja(m, c))
+
+    for n in ctx.db.scalars(
+        _faltantes(ctx, Nomina, TipoAsiento.NOMINA, Nomina.estado == EstadoNomina.APROBADA).options(
+            selectinload(Nomina.volantes).selectinload(Volante.empleado)
+        )
+    ):
+        yield (
+            TipoAsiento.NOMINA, n.id, nombre_nomina(n), f"/nomina/{n.id}",
+            lambda c, n=n: _de_nomina(ctx, n, c),
+        )  # fmt: skip
+    con_asiento = exists().where(
+        Asiento.empresa_id == Nomina.empresa_id,
+        Asiento.tipo == TipoAsiento.NOMINA,
+        Asiento.origen_id == Nomina.id,
+    )
+    for n in ctx.db.scalars(
+        _faltantes(
+            ctx, Nomina, TipoAsiento.ANULACION_NOMINA, Nomina.estado == EstadoNomina.ANULADA,
+            con_asiento,
+        )
+    ):  # fmt: skip
+        yield (
+            TipoAsiento.ANULACION_NOMINA, n.id, nombre_nomina(n), f"/nomina/{n.id}",
+            lambda c, n=n: _deshacer(
+                ctx, n, TipoAsiento.NOMINA, f"Anulación: {nombre_nomina(n)}"
+            ),
+        )  # fmt: skip
 
 
 def _deshacer(ctx: s.Contexto, registro, tipo: TipoAsiento, descripcion: str) -> Borrador:

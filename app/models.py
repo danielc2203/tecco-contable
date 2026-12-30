@@ -25,6 +25,8 @@ from sqlalchemy import (
     UniqueConstraint,
     false,
     func,
+    text,
+    true,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -95,6 +97,8 @@ class Empresa(Base):
     ultimo_asiento: Mapped[int] = mapped_column(default=0, server_default="0")
     # Lo contabilizado hasta este día ya no cambia. Lo que llegue tarde entra en el siguiente.
     cerrado_hasta: Mapped[date | None]
+    # Exonerada de salud, SENA e ICBF por el artículo 114-1 del Estatuto Tributario.
+    exonerada_aportes: Mapped[bool] = mapped_column(default=True, server_default=true())
     # Parte de cada venta cobrada que se aparta. Sin definir, no se aparta nada.
     reserva_porcentaje: Mapped[Decimal | None] = mapped_column(Numeric(7, 4))
 
@@ -868,7 +872,7 @@ class MovimientoCaja(Base):
     destino_id: Mapped[int | None]
     tercero_id: Mapped[int | None]
     valor: Mapped[Decimal] = mapped_column(Dinero)
-    # Cuentas contables que explican el dinero: [{"cuenta": "530505", "valor": "4000.00"}].
+    # Cuentas que explican el dinero: [{"cuenta": "530505", "valor": "4000.00", "tercero_id": 1}].
     contrapartidas: Mapped[list[dict]] = mapped_column(JSON, default=list)
     descripcion: Mapped[str] = mapped_column(String(300))
     referencia: Mapped[str] = mapped_column(String(80), default="")
@@ -924,6 +928,7 @@ class TipoAsiento(enum.StrEnum):
     PAGO = "pago"
     CAJA = "caja"
     NOMINA = "nomina"
+    ANULACION_NOMINA = "anulacion_nomina"
     MANUAL = "manual"
     REVERSO = "reverso"
     CIERRE = "cierre"
@@ -983,4 +988,124 @@ class Partida(Base):
             "debito >= 0 AND credito >= 0 AND (debito = 0) <> (credito = 0)",
             name="ck_partidas_valor",
         ),
+    )
+
+
+# ---------- Nómina ----------
+
+
+class Empleado(Base):
+    """Un contrato de trabajo. Si la persona vuelve a entrar, es otro."""
+
+    __tablename__ = "empleados"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    empresa_id: Mapped[int] = mapped_column(ForeignKey("empresas.id"))
+    tercero_id: Mapped[int]
+    cargo: Mapped[str] = mapped_column(String(120))
+    tipo_contrato: Mapped[str] = mapped_column(String(20))
+    inicio: Mapped[date]
+    fin: Mapped[date | None]
+    salario: Mapped[Decimal] = mapped_column(Dinero)
+    integral: Mapped[bool]
+    riesgo: Mapped[int]
+    auxilio: Mapped[bool]
+    pensionado: Mapped[bool]
+    dependientes: Mapped[bool]
+    # Deducciones mensuales de la retención en la fuente que el empleado certificó.
+    vivienda: Mapped[Decimal] = mapped_column(Dinero, default=Decimal(0))
+    prepagada: Mapped[Decimal] = mapped_column(Dinero, default=Decimal(0))
+    eps: Mapped[str] = mapped_column(String(80), default="")
+    fondo_pension: Mapped[str] = mapped_column(String(80), default="")
+    fondo_cesantias: Mapped[str] = mapped_column(String(80), default="")
+
+    tercero: Mapped[Tercero] = relationship(viewonly=True)
+
+    __table_args__ = (
+        UniqueConstraint("empresa_id", "id"),
+        ForeignKeyConstraint(["empresa_id", "tercero_id"], ["terceros.empresa_id", "terceros.id"]),
+        CheckConstraint("salario > 0 AND (fin IS NULL OR fin >= inicio)", name="ck_empleados"),
+        CheckConstraint("riesgo BETWEEN 1 AND 5", name="ck_empleados_riesgo"),
+    )
+
+
+class TipoNomina(enum.StrEnum):
+    MENSUAL = "mensual"
+    PRIMA = "prima"
+    CESANTIAS = "cesantias"
+    FINAL = "final"
+
+
+class EstadoNomina(enum.StrEnum):
+    BORRADOR = "borrador"
+    APROBADA = "aprobada"
+    ANULADA = "anulada"
+
+
+class Nomina(Base):
+    __tablename__ = "nominas"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    empresa_id: Mapped[int] = mapped_column(ForeignKey("empresas.id"))
+    tipo: Mapped[TipoNomina] = mapped_column(enum_texto(TipoNomina))
+    desde: Mapped[date]
+    hasta: Mapped[date]
+    estado: Mapped[EstadoNomina] = mapped_column(
+        enum_texto(EstadoNomina), default=EstadoNomina.BORRADOR
+    )
+    motivo: Mapped[str] = mapped_column(String(300), default="")
+    # Pago de la seguridad social o consignación de las cesantías.
+    planilla_caja_id: Mapped[int | None]
+    creado_por: Mapped[int] = mapped_column(ForeignKey("usuarios.id"))
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    aprobado_por: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"))
+    aprobado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    volantes: Mapped[list["Volante"]] = relationship(
+        order_by="Volante.id", cascade="all, delete-orphan"
+    )
+    creador: Mapped[Usuario] = relationship(foreign_keys=[creado_por])
+    aprobador: Mapped[Usuario | None] = relationship(foreign_keys=[aprobado_por])
+
+    __table_args__ = (
+        UniqueConstraint("empresa_id", "id"),
+        ForeignKeyConstraint(
+            ["empresa_id", "planilla_caja_id"],
+            ["movimientos_caja.empresa_id", "movimientos_caja.id"],
+        ),
+        Index(
+            "uq_nominas_periodo", "empresa_id", "tipo", "hasta", unique=True,
+            postgresql_where=text("estado <> 'anulada' AND tipo <> 'final'"),
+        ),
+        CheckConstraint("hasta >= desde", name="ck_nominas_periodo"),
+    )  # fmt: skip
+
+
+class Volante(Base):
+    """Lo de un empleado en una nómina. Guarda los cálculos como quedaron ese día."""
+
+    __tablename__ = "volantes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    empresa_id: Mapped[int]
+    nomina_id: Mapped[int]
+    empleado_id: Mapped[int]
+    novedades: Mapped[dict] = mapped_column(JSON, default=dict)
+    calculo: Mapped[dict] = mapped_column(JSON, default=dict)
+    neto: Mapped[Decimal] = mapped_column(Dinero, default=Decimal(0))
+    caja_id: Mapped[int | None]
+
+    nomina: Mapped[Nomina] = relationship(viewonly=True)
+    empleado: Mapped[Empleado] = relationship(viewonly=True)
+
+    __table_args__ = (
+        UniqueConstraint("nomina_id", "empleado_id"),
+        ForeignKeyConstraint(["empresa_id", "nomina_id"], ["nominas.empresa_id", "nominas.id"]),
+        ForeignKeyConstraint(
+            ["empresa_id", "empleado_id"], ["empleados.empresa_id", "empleados.id"]
+        ),
+        ForeignKeyConstraint(
+            ["empresa_id", "caja_id"], ["movimientos_caja.empresa_id", "movimientos_caja.id"]
+        ),
+        CheckConstraint("neto >= 0", name="ck_volantes_neto"),
     )

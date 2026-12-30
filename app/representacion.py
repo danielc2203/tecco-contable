@@ -177,3 +177,54 @@ def _tabla(hoja: _Hoja, c: ubl.Comprobante) -> None:
 
 def _cantidad(valor: Decimal) -> str:
     return f"{valor.normalize():f}".replace(".", ",")
+
+
+def crear_desprendible(
+    *, empresa: str, nit: str, titulo: str, borrador: str, datos: list[tuple[str, str]], r
+) -> bytes:
+    """Comprobante que recibe el empleado, con lo que se le pagó y lo que se le descontó."""
+    hoja = _Hoja(format="letter")
+    hoja.pie = titulo
+    hoja.set_title(_latino(titulo))
+    hoja.set_margins(16, 14)
+    hoja.set_auto_page_break(True, 20)
+    hoja.add_page()
+    if borrador != "aprobada":
+        hoja.set_text_color(179, 38, 30)
+        hoja.renglon(borrador.upper() + ", NO VÁLIDO COMO COMPROBANTE", "B", 11, 7)
+    hoja.set_text_color(*AZUL)
+    hoja.renglon(empresa, "B", 14, 7)
+    hoja.set_text_color(0)
+    hoja.renglon(f"NIT {nit}")
+    hoja.ln(3)
+    hoja.renglon(titulo, "B", 12, 7)
+    for nombre, valor in datos:
+        hoja.renglon(f"{nombre}: {valor}")
+    ancho = hoja.w - 32
+
+    def tabla(encabezado: str, renglones, total: str, suma: Decimal) -> None:
+        hoja.ln(4)
+        hoja.set_fill_color(*AZUL)
+        hoja.set_text_color(255)
+        hoja.set_font("helvetica", "B", 9.5)
+        hoja.cell(ancho, 7, _latino(encabezado), fill=True, new_x="LMARGIN", new_y="NEXT")
+        hoja.set_text_color(0)
+        for x in [*renglones, None]:
+            hoja.set_font("helvetica", "" if x else "B", 9.5)
+            nombre = f"{x.nombre} ({x.cantidad})" if x and x.cantidad else x.nombre if x else total
+            hoja.cell(ancho - 45, 6.5, _latino(nombre), border="B")
+            hoja.cell(45, 6.5, pesos(x.valor if x else suma), border="B", align="R",
+                      new_x="LMARGIN", new_y="NEXT")  # fmt: skip
+
+    tabla("Devengado", r.devengos, "Total devengado", r.devengado)
+    if r.deducciones:
+        tabla("Deducciones", r.deducciones, "Total deducciones", r.deducido)
+    hoja.ln(5)
+    hoja.renglon(f"Neto a pagar: {pesos(r.neto)}", "B", 13, 8)
+    hoja.ln(3)
+    hoja.set_text_color(*GRIS)
+    hoja.renglon(
+        "Comprobante interno. No reemplaza el documento soporte de pago de nómina electrónica.",
+        tamano=8,
+    )
+    return bytes(hoja.output())

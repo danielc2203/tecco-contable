@@ -134,7 +134,7 @@ def test_entradas_salidas_y_traslados(m):
         dict(tipo="traslado", valor=5, destino_id=m.banco.id),
         dict(tipo="entrada", valor=5, cuenta="310515", fecha=HOY + timedelta(days=1)),
         dict(tipo="entrada", valor=5, cuenta="310515",
-             contrapartidas=[("310515", D(4))]),
+             contrapartidas=[("310515", D(4), None)]),
     ):  # fmt: skip
         with pytest.raises((s.ErrorNegocio, s.NoExiste)):
             mover(m, **malo)

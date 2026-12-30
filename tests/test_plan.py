@@ -95,7 +95,12 @@ def test_los_conceptos_solo_usan_cuentas_del_ultimo_nivel(m):
     m.ctx.db.rollback()
     # Lo que ya tenía una cuenta de antes se puede seguir editando.
     s.guardar_concepto(
-        m.ctx, id_=m.gasto.id, tipo=m.gasto.tipo, nombre="Honorarios 2", cuenta="5110", activo=True
+        m.ctx,
+        id_=m.gasto.id,
+        tipo=m.gasto.tipo,
+        nombre="Honorarios 2",
+        cuenta="511035",
+        activo=True,
     )
     s.guardar_concepto(m.ctx, id_=c.id, tipo=c.tipo, nombre="Otro", cuenta="", activo=True)
     plan.agregar(m.ctx, "51959501", "Software")

@@ -1,0 +1,187 @@
+1,Activo
+11,Disponible
+1105,Caja
+110505,Caja general
+1110,Bancos
+111005,Moneda nacional
+1120,Cuentas de ahorro
+112005,Bancos
+13,Deudores
+1305,Clientes
+130505,Nacionales
+1330,Anticipos y avances
+133005,A proveedores
+133010,A contratistas
+133015,A trabajadores
+1355,Anticipo de impuestos y contribuciones o saldos a favor
+135505,Anticipo de impuesto de renta
+135515,Retención en la fuente
+135517,Impuesto a las ventas retenido
+135518,Impuesto de industria y comercio retenido
+1365,Cuentas por cobrar a trabajadores
+136595,Otros
+15,"Propiedades, planta y equipo"
+1524,Equipo de oficina
+152405,Muebles y enseres
+1528,Equipo de computación y comunicación
+152805,Equipos de procesamiento de datos
+1592,Depreciación acumulada
+159215,Equipo de oficina
+159220,Equipo de computación y comunicación
+16,Intangibles
+1635,Licencias
+163505,Licencias de software
+17,Diferidos
+1705,Gastos pagados por anticipado
+170520,Seguros y fianzas
+2,Pasivo
+21,Obligaciones financieras
+2105,Bancos nacionales
+210505,Sobregiros
+210510,Pagarés
+22,Proveedores
+2205,Nacionales
+220505,Proveedores nacionales
+23,Cuentas por pagar
+2335,Costos y gastos por pagar
+233525,Honorarios
+233595,Otros
+2355,Deudas con accionistas o socios
+235505,Accionistas
+2360,Dividendos o participaciones por pagar
+236005,Dividendos
+2365,Retención en la fuente
+236505,Salarios y pagos laborales
+236515,Honorarios
+236520,Comisiones
+236525,Servicios
+236530,Arrendamientos
+236540,Compras
+2367,Impuesto a las ventas retenido
+236705,Impuesto a las ventas retenido
+2368,Impuesto de industria y comercio retenido
+236805,Impuesto de industria y comercio retenido
+2370,Retenciones y aportes de nómina
+237005,Aportes a entidades promotoras de salud
+237006,Aportes a administradoras de riesgos laborales
+237010,"Aportes al ICBF, SENA y cajas de compensación"
+2380,Acreedores varios
+238030,Fondos de cesantías y pensiones
+238095,Otros
+24,"Impuestos, gravámenes y tasas"
+2404,De renta y complementarios
+240405,Vigencia fiscal corriente
+2408,Impuesto sobre las ventas por pagar
+240805,IVA generado
+240810,IVA descontable
+2412,De industria y comercio
+241205,Vigencia fiscal corriente
+25,Obligaciones laborales
+2505,Salarios por pagar
+250505,Salarios por pagar
+2510,Cesantías consolidadas
+251010,Cesantías consolidadas
+2515,Intereses sobre cesantías
+251505,Intereses sobre cesantías
+2520,Prima de servicios
+252005,Prima de servicios
+2525,Vacaciones consolidadas
+252505,Vacaciones consolidadas
+28,Otros pasivos
+2805,Anticipos y avances recibidos
+280505,De clientes
+3,Patrimonio
+31,Capital social
+3105,Capital suscrito y pagado
+310505,Capital autorizado
+310510,Capital por suscribir (débito)
+310515,Capital suscrito por cobrar (débito)
+33,Reservas
+3305,Reservas obligatorias
+330505,Reserva legal
+36,Resultados del ejercicio
+3605,Utilidad del ejercicio
+360505,Utilidad del ejercicio
+3610,Pérdida del ejercicio
+361005,Pérdida del ejercicio
+37,Resultados de ejercicios anteriores
+3705,Utilidades acumuladas
+370505,Utilidades acumuladas
+3710,Pérdidas acumuladas
+371005,Pérdidas acumuladas
+4,Ingresos
+41,Operacionales
+4155,"Actividades inmobiliarias, empresariales y de alquiler"
+415540,Consultoría en equipo y programas de informática
+4175,"Devoluciones, rebajas y descuentos en ventas (débito)"
+417505,"Devoluciones, rebajas y descuentos"
+42,No operacionales
+4210,Financieros
+421005,Intereses
+4295,Diversos
+429595,Otros
+5,Gastos
+51,Operacionales de administración
+5105,Gastos de personal
+510506,Sueldos
+510515,Horas extras y recargos
+510518,Comisiones
+510524,Incapacidades
+510527,Auxilio de transporte
+510530,Cesantías
+510533,Intereses sobre cesantías
+510536,Prima de servicios
+510539,Vacaciones
+510548,Bonificaciones
+510560,Indemnizaciones laborales
+510568,Aportes a administradoras de riesgos laborales
+510569,Aportes a entidades promotoras de salud
+510570,Aportes a fondos de pensiones y cesantías
+510572,Aportes a cajas de compensación familiar
+510575,Aportes al ICBF
+510578,Aportes al SENA
+5110,Honorarios
+511025,Asesoría jurídica
+511030,Asesoría financiera
+511035,Asesoría técnica
+5115,Impuestos
+511505,Industria y comercio
+511510,Gravamen a los movimientos financieros
+5120,Arrendamientos
+512010,Construcciones y edificaciones
+5130,Seguros
+513005,Manejo
+513010,Cumplimiento
+5135,Servicios
+513525,Acueducto y alcantarillado
+513530,Energía eléctrica
+513535,Teléfono
+513550,"Transporte, fletes y acarreos"
+513555,"Internet, alojamiento web y nube"
+5140,Gastos legales
+514005,Notariales
+514010,Registro mercantil
+514015,Trámites y licencias
+5155,Gastos de viaje
+515505,Alojamiento y manutención
+515515,Pasajes aéreos
+5160,Depreciaciones
+516015,Equipo de oficina
+516020,Equipo de computación y comunicación
+5195,Diversos
+519530,"Útiles, papelería y fotocopias"
+519595,Otros
+53,No operacionales
+5305,Financieros
+530505,Gastos bancarios
+530515,Comisiones
+530520,Intereses
+5395,Gastos diversos
+539520,"Multas, sanciones y litigios"
+54,Impuesto de renta y complementarios
+5405,Impuesto de renta y complementarios
+540505,Impuesto de renta y complementarios
+6,Costos de ventas
+61,Costo de ventas y de prestación de servicios
+6155,"Actividades inmobiliarias, empresariales y de alquiler"
+615540,Consultoría en equipo y programas de informática

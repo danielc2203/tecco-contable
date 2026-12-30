@@ -1,4 +1,4 @@
-{% extends 'base.html' %}{% from 'macros.html' import oculto %}
+{% extends 'base.html' %}{% from 'macros.html' import oculto, lugar with context %}
 {% block titulo %}Terceros{% endblock %}
 {% block contenido %}
 <div class="titulo"><h1>Terceros</h1></div>
@@ -16,6 +16,10 @@
     <fieldset class="ancho"><legend>¿Está obligado a facturar? <span class="pista">Se confirma en su RUT</span></legend>
       <label class="opcion"><input type="radio" name="obligado_a_facturar" value="si" required {% if v and v.obligado_a_facturar is sameas true %}checked{% endif %}>Sí, entrega factura electrónica</label>
       <label class="opcion"><input type="radio" name="obligado_a_facturar" value="no" {% if v and v.obligado_a_facturar is sameas false %}checked{% endif %}>No, entrega cuenta de cobro</label></fieldset>
+    <details class="ancho" {% if v and v.municipio %}open{% endif %}><summary>Datos para emitirle factura o documento soporte</summary><div class="campos">
+      {{ lugar(v) }}
+      <label class="opcion"><input type="checkbox" name="persona_natural" value="true" {% if v and v.persona_natural %}checked{% endif %}>Es persona natural</label>
+    </div></details>
   </div>
   <div class="acciones"><button>Guardar</button>{% if editando %}<a class="boton secundario" href="/terceros">Cancelar</a>{% endif %}</div>
 </form>{% endif %}

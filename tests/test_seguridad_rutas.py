@@ -6,16 +6,17 @@ from decimal import Decimal
 import pytest
 from fastapi.routing import APIRoute
 
-from app import banco, contratos, facturas, programados, web, web_automatizacion
+from app import banco, contratos, facturas, programados, web, web_automatizacion, web_emision
 from app import servicios as s
 from app.models import Documento, Extracto, FacturaElectronica, MovimientoBanco, Rol, TipoDocumento
 from tests.conftest import CLAVE, Navegador, nueva_empresa
 from tests.test_automatizacion import contrato, csv_banco, programar, xml_factura
+from tests.test_emision import facturar, preparar
 from tests.test_reglas import Mundo
 
 RUTAS = [
     (metodo, r.path)
-    for r in web.router.routes + web_automatizacion.router.routes
+    for r in web.router.routes + web_automatizacion.router.routes + web_emision.router.routes
     if isinstance(r, APIRoute)
     for metodo in r.methods
 ]
@@ -45,6 +46,8 @@ def datos(m):
     programados.agregar_obligacion(m.ctx, "Renta", s.hoy())
     contratos.mover_reserva(m.ctx, usar=False, valor=Decimal(5), motivo="x")
     d = m.radicar()
+    preparar(m)
+    facturar(m)
     return {"contrato": c, "programado": p, "documento": d}
 
 
@@ -73,14 +76,19 @@ def test_cada_rol_solo_hace_lo_suyo(m, datos):
             "/facturas/1/descartar", "/banco/movimientos/1/explicar", "/contratos", "/programados",
             "/programados/1", "/reserva/porcentaje", "/reserva/movimientos",
             "/banco/movimientos/1/deshacer", "/banco/extractos/1/borrar", "/documentos/1/recibo",
+            "/emision/nueva", "/emision/1/firmar", "/emision/1/enviar", "/emision/1/registrar",
+            "/emision/1/anular", "/emision/software", "/emision/preparar-pruebas",
         ],
         Rol.APROBADOR: [
             "/facturas/1/descartar", "/banco/movimientos/1/explicar", "/contratos", "/programados",
             "/reserva/movimientos", "/calendario", "/calendario/1", "/calendario/1/borrar",
+            "/emision/nueva", "/emision/1/registrar", "/emision/ajustes", "/emision/numeraciones",
         ],
         Rol.OPERADOR: [
             "/reserva/porcentaje", "/reserva/movimientos", "/calendario", "/calendario/1/borrar",
-            "/documentos/1/aprobar", "/equipo/1", "/aprobaciones",
+            "/documentos/1/aprobar", "/equipo/1", "/aprobaciones", "/emision/ajustes",
+            "/emision/software", "/emision/numeraciones", "/emision/preparar-pruebas",
+            "/emision/1/anular", "/emision/1/destrabar",
         ],
     }  # fmt: skip
     campos = {
@@ -89,6 +97,7 @@ def test_cada_rol_solo_hace_lo_suyo(m, datos):
         "fin": s.hoy(), "tipo": "factura_recibida",
         "concepto_id": m.gasto.id, "descripcion": "x", "subtotal": "5", "dia": "1", "nombre": "x",
         "vence": s.hoy(), "fecha": s.hoy(), "rol": "administrador", "cantidad": "1",
+        "ficha": str(uuid.uuid4()), "primero": "1", "ultimo": "2",
     }  # fmt: skip
     for rol, rutas in prohibidas.items():
         correo = f"{rol.value}@ejemplo.co"
@@ -123,7 +132,7 @@ def test_otra_empresa_no_ve_ni_toca_nada(m, datos, db):
         if "{" not in ruta:
             if metodo == "GET" and ruta not in PROPIAS:
                 texto = nav.ver(ruta).text
-                for secreto in ("Proveedor SAS", "C-1", "Bodega 7", "FV-1", "Renta"):
+                for secreto in ("Proveedor SAS", "C-1", "Bodega 7", "FV-1", "Renta", "SETP990"):
                     assert secreto not in texto, (ruta, secreto)
             continue
         if metodo == "GET":
@@ -204,7 +213,9 @@ def test_entradas_absurdas_no_dan_error_del_servidor(nav, datos):
         "banco_id", "tercero_id", "concepto_id", "valor", "subtotal", "iva", "dia", "plazo",
         "hasta", "vence", "inicio", "fin", "reserva", "motivo", "nombre", "numero", "objeto",
         "tipo", "accion", "ficha", "documento_id", "pago_id", "descripcion", "factura_id",
-        "contrato_id", "id", "correo", "clave", "referencia", "fecha",
+        "contrato_id", "id", "correo", "clave", "referencia", "fecha", "cantidad", "precio",
+        "unidad", "codigo", "tarifas", "medio_pago", "municipio", "primero", "ultimo",
+        "software_id", "pin",
     )}  # fmt: skip
     for metodo, ruta in RUTAS:
         if metodo == "POST" and ruta not in PROPIAS:

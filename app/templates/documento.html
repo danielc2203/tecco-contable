@@ -46,8 +46,9 @@
     {% if puede(ctx.rol, 'registrar') %}<p><a href="/documentos/{{ d.id }}/corregir">Corregir datos</a></p>{% endif %}
   </section>{% endif %}
 
-  {% if d.falta_documento_soporte %}<section class="tarjeta apilado"><h2>Documento soporte de la DIAN</h2><p class="nota">Pendiente. Emítelo en la solución gratuita de la DIAN y anota aquí su número.</p>
-    {% if puede(ctx.rol, 'registrar') %}<form class="apilado" method="post" action="/documentos/{{ d.id }}/documento-soporte">{{ oculto(csrf) }}<label>Número<input name="numero" maxlength="40" required></label><button class="secundario">Guardar número</button></form>{% endif %}</section>{% endif %}
+  {% if d.falta_documento_soporte %}<section class="tarjeta apilado"><h2>Documento soporte de la DIAN</h2><p class="nota">Pendiente. Esta compra lo necesita para que la DIAN acepte el gasto.</p>
+    {% if puede(ctx.rol, 'registrar') %}{% if d.estado.value == 'aprobada' %}<p><a class="boton" href="/emision/nueva?documento={{ d.id }}">Hacer documento soporte</a></p>{% else %}<p class="suave">Se hace cuando la cuenta esté aprobada.</p>{% endif %}
+    <details><summary>Ya lo emití por fuera</summary><form class="apilado" method="post" action="/documentos/{{ d.id }}/documento-soporte">{{ oculto(csrf) }}<label>Número<input name="numero" maxlength="40" required></label><button class="secundario">Guardar número</button></form></details>{% endif %}</section>{% endif %}
 
   {% if d.falta_confirmar_recibo %}<section class="tarjeta apilado"><h2>Recibo en la DIAN</h2><p class="nota">Es una compra a crédito. Confirma en la DIAN que recibiste la factura y lo comprado; sin eso no soporta el costo ni el IVA descontable. Luego anota la fecha.</p>
     {% if puede(ctx.rol, 'registrar') %}<form class="apilado" method="post" action="/documentos/{{ d.id }}/recibo">{{ oculto(csrf) }}<label>Fecha de la confirmación<input type="date" name="fecha" min="{{ d.fecha }}" max="{{ hoy() }}" required></label><button class="secundario">Guardar fecha</button></form>{% endif %}</section>{% endif %}

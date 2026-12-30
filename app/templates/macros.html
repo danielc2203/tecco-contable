@@ -15,3 +15,14 @@
   </tr>{% endfor %}</tbody>
 </table></div>
 {% endmacro %}
+{% macro lugar(v) %}
+<label>Dirección<input name="direccion" value="{{ v.direccion }}" maxlength="200"></label>
+<label>Municipio<select name="municipio"><option value="">Escoge</option>{% for d, nombre in departamentos().items()|sort(attribute='1') %}<optgroup label="{{ nombre }}">{% for c, m in municipios().items() if c[:2] == d %}<option value="{{ c }}" {% if c == v.municipio %}selected{% endif %}>{{ m }}</option>{% endfor %}</optgroup>{% endfor %}</select></label>
+<label>Código postal <span class="pista">6 números. Obligatorio en el documento soporte</span><input name="codigo_postal" value="{{ v.codigo_postal }}" maxlength="6" inputmode="numeric"></label>
+<label>Teléfono<input name="telefono" value="{{ v.telefono }}" maxlength="30"></label>
+<fieldset class="ancho"><legend>Responsabilidades del RUT <span class="pista">Si no tiene ninguna, déjalas en blanco</span></legend>
+  <label class="opcion"><input type="checkbox" name="responsable_iva" value="true" {% if v and v.responsable_iva %}checked{% endif %}>Responsable de IVA</label>
+  {% for c, nombre in RESPONSABILIDADES.items() if c != 'R-99-PN' %}<label class="opcion"><input type="checkbox" name="responsabilidades" value="{{ c }}" {% if v and c in (v.responsabilidades or '') %}checked{% endif %}>{{ nombre }} ({{ c }})</label>{% endfor %}
+</fieldset>
+{% endmacro %}
+{% macro estado_emitido(e) %}{% if e.nota_que_anula %}<span class="estado rechazada">Anulado</span>{% else %}<span class="estado {{ {'firmado': 'pendiente', 'enviado': 'radicada', 'aceptado': 'pagada', 'rechazado': 'rechazada'}[e.estado.value] }}">{{ {'firmado': 'Firmado, sin enviar', 'enviado': 'Esperando a la DIAN', 'aceptado': 'Aceptado por la DIAN', 'rechazado': 'Rechazado por la DIAN'}[e.estado.value] }}</span>{% endif %}{% if e.ambiente == '2' %} <span class="estado">Prueba</span>{% endif %}{% endmacro %}

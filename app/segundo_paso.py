@@ -1,6 +1,5 @@
 """Segundo paso del ingreso: código de seis dígitos (TOTP) y códigos de recuperación."""
 
-import base64
 import hashlib
 import re
 import secrets
@@ -8,29 +7,23 @@ import time
 
 import pyotp
 import segno
-from cryptography.fernet import Fernet
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.config import config
+from app.cifrado import cifrar, descifrar
 from app.models import Auditoria, Membresia, Usuario
 from app.seguridad import bloqueado, registrar_fallo, registrar_ingreso
 
 EMISOR = "TECCO Contable"
+USO = "segundo-paso"
 PERIODO = 30
 CANTIDAD_RECUPERACION = 8
 # Sin caracteres que se confundan al copiarlos: 0/o, 1/l/i.
 _ALFABETO = "abcdefghjkmnpqrstuvwxyz23456789"
 
 
-def _cifrador() -> Fernet:
-    # El secreto va cifrado para que una copia de la base no baste para generar códigos.
-    material = hashlib.sha256(b"segundo-paso:" + config().secret_key.encode()).digest()
-    return Fernet(base64.urlsafe_b64encode(material))
-
-
 def _secreto(usuario: Usuario) -> str:
-    return _cifrador().decrypt(usuario.totp_secreto.encode()).decode()
+    return descifrar(USO, usuario.totp_secreto).decode()
 
 
 def _resumen(codigo: str) -> str:
@@ -70,7 +63,7 @@ def preparar(db: Session, usuario: Usuario) -> tuple[str, str]:
     _bloquear_fila(db, usuario)
     if usuario.totp_secreto is None:
         secreto = pyotp.random_base32()
-        usuario.totp_secreto = _cifrador().encrypt(secreto.encode()).decode()
+        usuario.totp_secreto = cifrar(USO, secreto)
     else:
         secreto = _secreto(usuario)
     db.commit()

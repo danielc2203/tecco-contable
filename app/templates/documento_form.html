@@ -3,7 +3,7 @@
 {% block titulo %}{{ 'Corregir' if documento else 'Registrar' }}{% endblock %}
 {% block contenido %}
 <div class="titulo"><h1>{% if documento %}Corregir {{ documento.codigo }}{% elif cobrar %}Registrar venta{% else %}Registrar cuenta por pagar{% endif %}</h1></div>
-{% if cobrar %}<p class="nota">Registra aquí la factura electrónica que ya emitiste en la DIAN. Este sistema todavía no la emite.</p><br>{% endif %}
+{% if cobrar %}<p class="nota">Registra aquí una factura que ya emitiste por fuera. Para hacer una nueva, entra a <a href="/emision">Emitir facturas y soportes</a>.</p><br>{% endif %}
 {% if factura %}<p class="nota">Datos leídos de la factura electrónica {{ factura.numero }}, por {{ (factura.subtotal + factura.iva)|pesos }}. {{ factura.nota }}{% if factura.otros %}{% if factura.nota %}. {% endif %}El subtotal incluye {{ factura.otros|pesos }} de otros impuestos, cargos o descuentos.{% endif %}</p><br>{% endif %}
 {% if not terceros or not conceptos %}
 <div class="tarjeta apilado"><h2>Antes de registrar</h2>

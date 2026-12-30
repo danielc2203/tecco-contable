@@ -18,7 +18,8 @@
     <a href="/" {% if ruta == '/' %}class="actual" aria-current="page"{% endif %}>Inicio</a>
     <a href="/documentos?clase=por_pagar" {% if ruta.startswith('/documentos') and seccion|default('') != 'por_cobrar' %}class="actual"{% endif %}>Por pagar</a>
     <a href="/documentos?clase=por_cobrar" {% if seccion|default('') == 'por_cobrar' %}class="actual"{% endif %}>Por cobrar</a>
-    <a href="/facturas" {% if ruta.startswith('/facturas') %}class="actual"{% endif %}>Facturas electrónicas</a>
+    <a href="/emision" {% if ruta.startswith('/emision') %}class="actual"{% endif %}>Emitir facturas y soportes</a>
+    <a href="/facturas" {% if ruta.startswith('/facturas') %}class="actual"{% endif %}>Facturas recibidas (XML)</a>
     <a href="/banco" {% if ruta.startswith('/banco') %}class="actual"{% endif %}>Banco</a>
     <a href="/contratos" {% if ruta.startswith('/contratos') or ruta.startswith('/reserva') %}class="actual"{% endif %}>Contratos y reserva</a>
     <a href="/programados" {% if ruta.startswith('/programados') %}class="actual"{% endif %}>Cuentas programadas</a>

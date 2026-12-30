@@ -13,7 +13,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from app import banco, contratos, facturas, plan, segundo_paso
+from app import banco, contratos, emision, facturas, plan, segundo_paso, ubl
 from app import servicios as s
 from app.config import config
 from app.db import sesion_db
@@ -48,7 +48,13 @@ plantillas.env.filters.update(
     momento=lambda m: m.astimezone(s.BOGOTA).strftime("%Y-%m-%d %H:%M"),
     accion=lambda a: a.replace("_", " ").capitalize(),
 )
-plantillas.env.globals.update(puede=puede, hoy=s.hoy)
+plantillas.env.globals.update(
+    puede=puede,
+    hoy=s.hoy,
+    municipios=lambda: ubl.lugares()["municipios"],
+    departamentos=lambda: ubl.lugares()["departamentos"],
+    RESPONSABILIDADES=ubl.RESPONSABILIDADES,
+)
 
 DB = Annotated[Session, Depends(sesion_db)]
 
@@ -702,6 +708,13 @@ def guardar_tercero(
     obligado_a_facturar: Annotated[str, Form()] = "",
     datos_pago: Annotated[str, Form()] = "",
     factura_id: Annotated[str, Form()] = "",
+    persona_natural: Annotated[bool, Form()] = False,
+    direccion: Annotated[str, Form()] = "",
+    municipio: Annotated[str, Form()] = "",
+    codigo_postal: Annotated[str, Form()] = "",
+    telefono: Annotated[str, Form()] = "",
+    responsabilidades: Annotated[list[str] | None, Form()] = None,
+    responsable_iva: Annotated[bool, Form()] = False,
 ):
     ctx.exigir("registrar")
     factura = ctx.obtener(FacturaElectronica, _entero(factura_id, "")) if factura_id else None
@@ -718,9 +731,21 @@ def guardar_tercero(
             id_=editando.id if editando else None,
             obligado_a_facturar=obligado_a_facturar == "si",
             **campos,
+            dian={
+                **emision.validar_lugar(direccion, municipio, codigo_postal),
+                "responsabilidades": emision.validar_responsabilidades(responsabilidades or []),
+                "telefono": s._texto(telefono, "el teléfono", 30, obligatorio=False),
+                "persona_natural": persona_natural,
+                "responsable_iva": responsable_iva,
+            },
         )
     except s.ErrorNegocio as e:
         ctx.db.rollback()
+        campos |= dict(
+            persona_natural=persona_natural, direccion=direccion, municipio=municipio,
+            codigo_postal=codigo_postal, telefono=telefono, responsable_iva=responsable_iva,
+            responsabilidades=";".join(responsabilidades or []),
+        )  # fmt: skip
         obligado = {"si": True, "no": False}.get(obligado_a_facturar)
         return _terceros(
             request, ctx, editando=editando, error=str(e), factura=factura,

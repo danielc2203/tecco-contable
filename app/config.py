@@ -13,6 +13,10 @@ class Config(BaseSettings):
     carpeta_soportes: Path = Path("datos/soportes")
     cookie_segura: bool = True
     tamano_maximo_soporte: int = 10 * 1024 * 1024
+    # Enviar documentos a la DIAN está apagado hasta que la empresa se habilite.
+    dian_envio: bool = False
+    # Con esto en falso solo se puede usar el ambiente de pruebas de la DIAN.
+    dian_produccion: bool = False
 
 
 @lru_cache

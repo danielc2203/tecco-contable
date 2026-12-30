@@ -20,10 +20,13 @@ dependencies = [
   "segno>=1.6.6",
   "cryptography>=51.0.1",
   "defusedxml>=0.7.1",
+  "lxml>=6.2.1",
+  "fpdf2>=2.9.0",
+  "httpx>=0.29.0",
 ]
 
 [dependency-groups]
-dev = ["pytest", "httpx", "ruff"]
+dev = ["pytest", "ruff"]
 
 [tool.uv]
 package = false

@@ -1,0 +1,36 @@
+{% extends 'base.html' %}{% from 'macros.html' import oculto, lugar with context %}
+{% block titulo %}Ajustes de emisión{% endblock %}
+{% block contenido %}
+{% set parametriza = puede(ctx.rol, 'parametrizar') %}{% set administra = puede(ctx.rol, 'administrar') %}
+<div class="titulo"><h1>Ajustes de emisión</h1><a class="boton secundario" href="/emision">Volver</a></div>
+{% if faltan %}<p class="nota">Falta: {{ faltan|join(', ') }}.</p><br>{% endif %}
+<section class="tarjeta"><h2>Datos fiscales de {{ ctx.empresa.nombre }}</h2>
+{% if parametriza %}<form method="post" action="/emision/ajustes">{{ oculto(csrf) }}<div class="campos">{{ lugar(v) }}
+  <label>Correo de facturación<input type="email" name="correo" value="{{ v.correo }}" required></label></div>
+  <div class="acciones"><button>Guardar datos</button></div></form>
+{% else %}<p>{{ datos.direccion if datos else 'Sin definir.' }}</p>{% endif %}</section>
+{% if datos %}
+{% if administra and faltan and datos.ambiente == '2' %}<section class="tarjeta apilado"><h2>Ensayar sin comprar nada</h2><p>Crea un certificado y una numeración de prueba para ver todo el proceso. Lo que se firme no tiene valor fiscal ni se envía a la DIAN.</p><form method="post" action="/emision/preparar-pruebas">{{ oculto(csrf) }}<button>Preparar pruebas</button></form></section>{% endif %}
+<section class="tarjeta apilado"><h2>Certificado para firmar</h2>
+  {% if datos.titular %}<p>{{ datos.titular }}, vence el {{ datos.certificado_vence|momento }}{% if datos.certificado_de_prueba %} <span class="estado">De prueba</span>{% endif %}</p>{% else %}<p class="suave">Sin certificado.</p>{% endif %}
+  {% if administra %}<details><summary>Cargar un certificado comprado</summary><form class="apilado angosto" method="post" action="/emision/certificado" enctype="multipart/form-data">{{ oculto(csrf) }}<label>Archivo .p12 o .pfx<input type="file" name="archivo" accept=".p12,.pfx" required></label><label>Contraseña del archivo<input type="password" name="clave" autocomplete="off" required></label><p class="pista">Se guardan cifrados. No se pueden volver a descargar.</p><button>Guardar certificado</button></form></details>{% endif %}</section>
+<section class="tarjeta apilado"><h2>Software propio</h2>
+  <p>Ambiente: <strong>{{ 'Producción' if datos.ambiente == '1' else 'Pruebas' }}</strong>. Software: <code>{{ datos.software_id or 'sin definir' }}</code></p>
+  {% if administra %}<details><summary>Cambiar</summary><form class="apilado angosto" method="post" action="/emision/software">{{ oculto(csrf) }}
+    <label>Identificador del software<input name="software_id" value="{{ datos.software_id }}" maxlength="36" required></label>
+    <label>PIN <span class="pista">Vacío conserva el actual</span><input name="pin" maxlength="5" inputmode="numeric" autocomplete="off"></label>
+    <label>Identificador del set de pruebas <span class="pista">Vacío cuando la DIAN ya lo aprobó</span><input name="set_pruebas" value="{{ datos.set_pruebas }}" maxlength="36"></label>
+    <label>Ambiente<select name="ambiente"><option value="2">Pruebas</option>{% if produccion %}<option value="1" {% if datos.ambiente == '1' %}selected{% endif %}>Producción</option>{% endif %}</select></label>
+    <button>Guardar software</button></form></details>{% endif %}</section>
+<section class="tarjeta apilado"><h2>Numeraciones</h2>
+  {% if numeraciones %}<div class="tabla"><table><thead><tr><th>Para</th><th>Prefijo</th><th>Rango</th><th>Siguiente</th><th>Vigencia</th><th></th></tr></thead><tbody>{% for x in numeraciones %}<tr><td>{{ x.tipo|emitido }}{% if x.autorizacion %}<br><span class="suave pequeno">Autorización {{ x.autorizacion }}</span>{% endif %}</td><td>{{ x.prefijo }}</td><td>{{ x.desde }} a {{ x.hasta }}</td><td>{{ x.siguiente }}</td><td>{{ x.inicio }} a {{ x.fin }}</td><td><span class="estado {{ 'pagada' if x.activa }}">{{ 'En uso' if x.activa else 'Cerrada' }}</span>{% if x.ambiente == '2' %} <span class="estado">Prueba</span>{% endif %}</td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="suave">Sin numeraciones.</p>{% endif %}
+  {% if parametriza %}<details {% if n %}open{% endif %}><summary>Agregar numeración</summary><form method="post" action="/emision/numeraciones">{{ oculto(csrf) }}<div class="campos">
+    <label>Para<select name="tipo" required><option value="">Escoge</option>{% for c, nombre in tipos.items() %}<option value="{{ c }}" {% if c == n.tipo %}selected{% endif %}>{{ nombre }}</option>{% endfor %}</select></label>
+    <label>Prefijo<input name="prefijo" value="{{ n.prefijo }}" maxlength="4"></label>
+    <label>Desde<input name="primero" value="{{ n.primero }}" inputmode="numeric" required></label><label>Hasta<input name="ultimo" value="{{ n.ultimo }}" inputmode="numeric" required></label>
+    <label>Empieza<input type="date" name="inicio" value="{{ n.inicio }}" required></label><label>Termina<input type="date" name="fin" value="{{ n.fin }}" required></label>
+    <label>Autorización de la DIAN <span class="pista">Las notas no llevan</span><input name="autorizacion" value="{{ n.autorizacion }}" maxlength="20" inputmode="numeric"></label>
+    <label>Clave técnica <span class="pista">Solo facturas</span><input name="clave_tecnica" maxlength="100" autocomplete="off"></label></div>
+    <p class="pista">Reemplaza la que está en uso para el mismo documento.</p><div class="acciones"><button>Guardar numeración</button></div></form></details>{% endif %}</section>
+{% endif %}
+{% endblock %}

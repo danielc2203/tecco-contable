@@ -11,6 +11,7 @@ from decimal import Decimal
 
 from sqlalchemy import (
     JSON,
+    BigInteger,
     CheckConstraint,
     DateTime,
     Enum,
@@ -142,6 +143,16 @@ class Tercero(Base):
     correo: Mapped[str] = mapped_column(String(254), default="")
     obligado_a_facturar: Mapped[bool]
     datos_pago: Mapped[str] = mapped_column(String(300), default="")
+    # Lo que la DIAN exige del cliente o vendedor en un documento electrónico.
+    persona_natural: Mapped[bool] = mapped_column(default=False, server_default=false())
+    direccion: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    municipio: Mapped[str] = mapped_column(String(5), default="", server_default="")
+    codigo_postal: Mapped[str] = mapped_column(String(6), default="", server_default="")
+    telefono: Mapped[str] = mapped_column(String(30), default="", server_default="")
+    responsabilidades: Mapped[str] = mapped_column(
+        String(60), default="R-99-PN", server_default="R-99-PN"
+    )
+    responsable_iva: Mapped[bool] = mapped_column(default=False, server_default=false())
 
     __table_args__ = (
         UniqueConstraint("empresa_id", "id"),
@@ -639,3 +650,169 @@ class Obligacion(Base):
     nombre: Mapped[str] = mapped_column(String(160))
     vence: Mapped[date]
     cumplida: Mapped[date | None]
+
+
+# ---------- Documentos electrónicos que emite la empresa ----------
+
+
+class TipoEmitido(enum.StrEnum):
+    FACTURA = "factura"
+    SOPORTE = "soporte"
+    NOTA_CREDITO = "nota_credito"
+    NOTA_AJUSTE = "nota_ajuste"
+
+    @property
+    def es_nota(self) -> bool:
+        return self in (TipoEmitido.NOTA_CREDITO, TipoEmitido.NOTA_AJUSTE)
+
+    @property
+    def es_compra(self) -> bool:
+        """En el documento soporte, quien lo emite es el comprador."""
+        return self in (TipoEmitido.SOPORTE, TipoEmitido.NOTA_AJUSTE)
+
+
+class EstadoEmitido(enum.StrEnum):
+    FIRMADO = "firmado"
+    ENVIADO = "enviado"
+    ACEPTADO = "aceptado"
+    RECHAZADO = "rechazado"
+
+
+class DatosFiscales(Base):
+    """Lo que necesita la empresa para emitir. PIN, claves y certificado van cifrados."""
+
+    __tablename__ = "datos_fiscales"
+
+    empresa_id: Mapped[int] = mapped_column(ForeignKey("empresas.id"), primary_key=True)
+    direccion: Mapped[str] = mapped_column(String(200), default="")
+    municipio: Mapped[str] = mapped_column(String(5), default="")
+    codigo_postal: Mapped[str] = mapped_column(String(6), default="")
+    telefono: Mapped[str] = mapped_column(String(30), default="")
+    correo: Mapped[str] = mapped_column(String(254), default="")
+    responsabilidades: Mapped[str] = mapped_column(String(60), default="R-99-PN")
+    responsable_iva: Mapped[bool] = mapped_column(default=True)
+    # 2 es el ambiente de pruebas de la DIAN y 1 el de producción.
+    ambiente: Mapped[str] = mapped_column(String(1), default="2")
+    software_id: Mapped[str] = mapped_column(String(40), default="")
+    pin: Mapped[str] = mapped_column(String(300), default="")
+    set_pruebas: Mapped[str] = mapped_column(String(60), default="")
+    certificado: Mapped[str] = mapped_column(Text, default="", deferred=True)
+    clave_certificado: Mapped[str] = mapped_column(String(500), default="", deferred=True)
+    titular: Mapped[str] = mapped_column(String(300), default="")
+    certificado_vence: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    certificado_de_prueba: Mapped[bool] = mapped_column(default=False)
+
+    __table_args__ = (CheckConstraint("ambiente IN ('1', '2')", name="ck_fiscales_ambiente"),)
+
+
+class Numeracion(Base):
+    """Rango de números autorizado por la DIAN. Las notas llevan uno propio, sin autorización."""
+
+    __tablename__ = "numeraciones"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    empresa_id: Mapped[int] = mapped_column(ForeignKey("empresas.id"))
+    tipo: Mapped[TipoEmitido] = mapped_column(enum_texto(TipoEmitido))
+    ambiente: Mapped[str] = mapped_column(String(1))
+    prefijo: Mapped[str] = mapped_column(String(4))
+    autorizacion: Mapped[str] = mapped_column(String(20), default="")
+    desde: Mapped[int] = mapped_column(BigInteger)
+    hasta: Mapped[int] = mapped_column(BigInteger)
+    inicio: Mapped[date]
+    fin: Mapped[date]
+    clave_tecnica: Mapped[str] = mapped_column(String(300), default="")
+    siguiente: Mapped[int] = mapped_column(BigInteger)
+    activa: Mapped[bool] = mapped_column(default=True)
+
+    __table_args__ = (
+        UniqueConstraint("empresa_id", "id"),
+        UniqueConstraint("empresa_id", "ambiente", "tipo", "prefijo", "desde"),
+        Index(
+            "uq_numeraciones_activa",
+            "empresa_id",
+            "ambiente",
+            "tipo",
+            unique=True,
+            postgresql_where="activa",
+        ),
+        CheckConstraint("desde > 0 AND hasta >= desde", name="ck_numeraciones_rango"),
+        CheckConstraint("siguiente BETWEEN desde AND hasta + 1", name="ck_numeraciones_siguiente"),
+        CheckConstraint("fin >= inicio", name="ck_numeraciones_fechas"),
+        CheckConstraint("ambiente IN ('1', '2')", name="ck_numeraciones_ambiente"),
+    )
+
+
+class Emitido(Base):
+    """Factura, documento soporte o nota que la empresa firmó. Aceptado por la DIAN, no cambia."""
+
+    __tablename__ = "emitidos"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    empresa_id: Mapped[int] = mapped_column(ForeignKey("empresas.id"))
+    ficha: Mapped[uuid.UUID]
+    tipo: Mapped[TipoEmitido] = mapped_column(enum_texto(TipoEmitido))
+    ambiente: Mapped[str] = mapped_column(String(1))
+    numeracion_id: Mapped[int]
+    numero: Mapped[str] = mapped_column(String(20))
+    tercero_id: Mapped[int]
+    concepto_id: Mapped[int | None]
+    contrato_id: Mapped[int | None]
+    # Retenciones que practica el cliente. No van en la factura: sirven para la cartera.
+    tarifas: Mapped[list[int]] = mapped_column(JSON, default=list)
+    documento_id: Mapped[int | None]
+    referencia_id: Mapped[int | None]
+    momento: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    vence: Mapped[date]
+    medio_pago: Mapped[str] = mapped_column(String(3))
+    nota: Mapped[str] = mapped_column(Text, default="")
+    lineas: Mapped[list[dict]] = mapped_column(JSON)
+    subtotal: Mapped[Decimal] = mapped_column(Dinero)
+    iva: Mapped[Decimal] = mapped_column(Dinero)
+    total: Mapped[Decimal] = mapped_column(Dinero)
+    codigo: Mapped[str] = mapped_column(String(96))
+    # Firmado con un certificado que no respalda ninguna entidad.
+    de_prueba: Mapped[bool]
+    xml: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    pdf: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    estado: Mapped[EstadoEmitido] = mapped_column(enum_texto(EstadoEmitido))
+    seguimiento: Mapped[str] = mapped_column(String(100), default="")
+    respuesta: Mapped[str] = mapped_column(Text, default="")
+    creado_por: Mapped[int] = mapped_column(ForeignKey("usuarios.id"))
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    tercero: Mapped[Tercero] = relationship(viewonly=True)
+    documento: Mapped[Documento | None] = relationship(viewonly=True)
+    referencia: Mapped["Emitido | None"] = relationship(
+        viewonly=True,
+        primaryjoin="foreign(Emitido.referencia_id) == remote(Emitido.id)",
+    )
+    nota_que_anula: Mapped["Emitido | None"] = relationship(
+        viewonly=True,
+        uselist=False,
+        primaryjoin="Emitido.id == foreign(remote(Emitido.referencia_id))",
+    )
+
+    __table_args__ = (
+        UniqueConstraint("empresa_id", "id"),
+        UniqueConstraint("empresa_id", "ficha"),
+        UniqueConstraint("empresa_id", "ambiente", "tipo", "numero"),
+        # Una sola nota por documento, porque la nota lo anula completo.
+        UniqueConstraint("empresa_id", "referencia_id"),
+        ForeignKeyConstraint(
+            ["empresa_id", "numeracion_id"], ["numeraciones.empresa_id", "numeraciones.id"]
+        ),
+        ForeignKeyConstraint(["empresa_id", "tercero_id"], ["terceros.empresa_id", "terceros.id"]),
+        ForeignKeyConstraint(
+            ["empresa_id", "concepto_id"], ["conceptos.empresa_id", "conceptos.id"]
+        ),
+        ForeignKeyConstraint(
+            ["empresa_id", "contrato_id"], ["contratos.empresa_id", "contratos.id"]
+        ),
+        ForeignKeyConstraint(
+            ["empresa_id", "documento_id"], ["documentos.empresa_id", "documentos.id"]
+        ),
+        ForeignKeyConstraint(
+            ["empresa_id", "referencia_id"], ["emitidos.empresa_id", "emitidos.id"]
+        ),
+        CheckConstraint("total = subtotal + iva AND subtotal > 0", name="ck_emitidos_valores"),
+    )

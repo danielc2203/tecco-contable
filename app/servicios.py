@@ -22,8 +22,10 @@ from app.models import (
     Contrato,
     Cuenta,
     Documento,
+    Emitido,
     Empresa,
     Estado,
+    EstadoEmitido,
     FacturaElectronica,
     Membresia,
     MovimientoBanco,
@@ -148,6 +150,7 @@ def guardar_tercero(
     correo: str,
     obligado_a_facturar: bool,
     datos_pago: str,
+    dian: dict[str, object] | None = None,
 ) -> Tercero:
     ctx.exigir("registrar")
     identificacion = normalizar_identificacion(tipo_identificacion, identificacion)
@@ -174,6 +177,8 @@ def guardar_tercero(
     tercero.correo = correo.strip()
     tercero.obligado_a_facturar = obligado_a_facturar
     tercero.datos_pago = _texto(datos_pago, "los datos de pago", 300, obligatorio=False)
+    for campo, valor in (dian or {}).items():
+        setattr(tercero, campo, valor)
     ctx.db.add(tercero)
     ctx.db.flush()
     ctx.auditar(
@@ -345,9 +350,7 @@ def guardar_documento(
         raise ErrorNegocio("La fecha del documento no puede ser futura")
     numero = _texto(datos.numero, "el número del documento", 40)
     descripcion = _texto(datos.descripcion, "la descripción", 2000)
-    contrato = ctx.obtener(Contrato, datos.contrato_id) if datos.contrato_id else None
-    if contrato and clase == Clase.POR_COBRAR and contrato.tercero_id != tercero.id:
-        raise ErrorNegocio(f"El contrato {contrato.numero} es de otro cliente")
+    _validar_contrato(ctx, datos.contrato_id, clase, tercero)
 
     # Serializa los radicados de la empresa: consecutivo sin huecos ni repetidos.
     empresa = ctx.db.scalar(
@@ -411,7 +414,7 @@ def guardar_documento(
             "El tercero, el número, la fecha y el total deben ser los de la factura electrónica"
         )
 
-    retenciones = _calcular_retenciones(ctx, datos)
+    retenciones = _calcular_retenciones(ctx, datos.tarifas, datos.fecha, datos.subtotal, datos.iva)
     documento.tipo = datos.tipo
     documento.tercero_id = tercero.id
     documento.concepto_id = concepto.id
@@ -448,13 +451,38 @@ def guardar_documento(
     return documento
 
 
-def _calcular_retenciones(ctx: Contexto, datos: DatosDocumento) -> list[Retencion]:
+def _validar_contrato(
+    ctx: Contexto, contrato_id: int | None, clase: Clase, tercero: Tercero
+) -> None:
+    contrato = ctx.obtener(Contrato, contrato_id) if contrato_id else None
+    if contrato and clase == Clase.POR_COBRAR and contrato.tercero_id != tercero.id:
+        raise ErrorNegocio(f"El contrato {contrato.numero} es de otro cliente")
+
+
+def revisar_venta(
+    ctx: Contexto,
+    tercero: Tercero,
+    contrato_id: int | None,
+    tarifas: list[int],
+    subtotal: Decimal,
+    iva: Decimal,
+) -> None:
+    """Las mismas reglas de una venta registrada, antes de firmar la factura."""
+    _validar_contrato(ctx, contrato_id, Clase.POR_COBRAR, tercero)
+    retenciones = _calcular_retenciones(ctx, tarifas, hoy(), subtotal, iva)
+    if sum((r.valor for r in retenciones), Decimal(0)) >= subtotal + iva:
+        raise ErrorNegocio("Las retenciones superan el valor del documento")
+
+
+def _calcular_retenciones(
+    ctx: Contexto, tarifas: list[int], fecha: date, subtotal: Decimal, iva: Decimal
+) -> list[Retencion]:
     retenciones = []
-    for tarifa_id in dict.fromkeys(datos.tarifas):
+    for tarifa_id in dict.fromkeys(tarifas):
         tarifa = ctx.obtener(TarifaRetencion, tarifa_id)
-        if tarifa.desde > datos.fecha or (tarifa.hasta and tarifa.hasta < datos.fecha):
+        if tarifa.desde > fecha or (tarifa.hasta and tarifa.hasta < fecha):
             raise ErrorNegocio(f"{tarifa.nombre} no estaba vigente en la fecha del documento")
-        base = datos.subtotal if tarifa.base == BaseRetencion.SUBTOTAL else datos.iva
+        base = subtotal if tarifa.base == BaseRetencion.SUBTOTAL else iva
         if base < tarifa.base_minima:
             raise ErrorNegocio(
                 f"{tarifa.nombre} no aplica: la base es menor a {pesos(tarifa.base_minima)}"
@@ -517,8 +545,20 @@ def rechazar(ctx: Contexto, documento_id: int, motivo: str) -> Documento:
     return documento
 
 
-def anular(ctx: Contexto, documento_id: int, motivo: str) -> Documento:
-    ctx.exigir("administrar")
+def anular(ctx: Contexto, documento_id: int, motivo: str, *, sistema: bool = False) -> Documento:
+    """Con sistema en verdadero, la anulación viene de una nota crédito ya autorizada."""
+    if not sistema:
+        ctx.exigir("administrar")
+        if ctx.db.scalar(
+            ctx.listar(
+                Emitido,
+                Emitido.documento_id == documento_id,
+                (Emitido.ambiente == "2")
+                | Emitido.estado.in_([EstadoEmitido.ENVIADO, EstadoEmitido.ACEPTADO]),
+                ~Emitido.nota_que_anula.has(),
+            )
+        ):
+            raise ErrorNegocio("Lo emitiste desde aquí: anúlalo con una nota en Emisión")
     documento = ctx.obtener(Documento, documento_id, bloquear=True)
     if documento.estado not in (Estado.RADICADA, Estado.APROBADA):
         raise ErrorNegocio("Este documento ya está cerrado")

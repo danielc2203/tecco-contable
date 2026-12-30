@@ -1,7 +1,7 @@
 {% extends 'base.html' %}{% from 'macros.html' import oculto %}
 {% block titulo %}{{ v.empleado.tercero.nombre }}{% endblock %}
 {% block contenido %}
-{% macro lineas(titulo, filas, total) %}{% if filas %}<h2 class="aparte">{{ titulo }}</h2><div class="tabla"><table><tbody>{% for q in filas %}<tr><td>{{ q.nombre }}{% if q.cantidad %} <span class="suave">{{ q.cantidad }}</span>{% endif %}</td><td class="num">{{ q.valor|pesos }}</td></tr>{% endfor %}<tr class="neto"><td>Total</td><td class="num">{{ total|pesos }}</td></tr></tbody></table></div>{% endif %}{% endmacro %}
+{% macro lineas(titulo, filas, total) %}{% if filas %}<h2 class="aparte">{{ titulo }}</h2><div class="tabla corta"><table><tbody>{% for q in filas %}<tr><td>{{ q.nombre }}{% if q.cantidad %} <span class="suave">{{ q.cantidad }}</span>{% endif %}</td><td class="num">{{ q.valor|pesos }}</td></tr>{% endfor %}<tr class="neto"><td>Total</td><td class="num">{{ total|pesos }}</td></tr></tbody></table></div>{% endif %}{% endmacro %}
 <div class="titulo"><h1>{{ v.empleado.tercero.nombre }}</h1><div class="grupo"><a class="boton secundario" href="/nomina/volantes/{{ v.id }}/pdf">Desprendible PDF</a><a class="boton secundario" href="/nomina/{{ v.nomina_id }}">Volver</a></div></div>
 <div class="{{ 'columnas' if edita }}"><section class="tarjeta"><p class="suave">{{ x.nombre }}. {{ v.empleado.cargo }}, {{ v.empleado.salario|pesos }} al mes.</p>
 <div class="suave">Neto a pagar</div><div class="cifra">{{ r.neto|pesos }}</div>

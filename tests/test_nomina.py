@@ -424,6 +424,8 @@ def test_promedios_cuando_cambia_el_salario(m):
     for mes in range(1, 4):
         liquidar(m, mes=mes)
     emplear(m, m.ana, id_=e.id, inicio=date(2027, 1, 1), salario=D(3600000))
+    with pytest.raises(s.ErrorNegocio, match="mínimo de 2027"):
+        calcular(persona(1750905))
     for mes in range(4, 7):
         liquidar(m, mes=mes)
     primero, junio = date(2027, 1, 1), date(2027, 6, 30)

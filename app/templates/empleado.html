@@ -9,7 +9,7 @@
 <label>Contrato<select name="tipo_contrato">{% for c, n in contratos.items() %}<option value="{{ c }}" {% if c == v.tipo_contrato %}selected{% endif %}>{{ n }}</option>{% endfor %}</select></label>
 <label>Empieza<input type="date" name="inicio" value="{{ v.inicio }}" required></label>
 <label>Último día <span class="pista">Cuando termine o si es a término fijo</span><input type="date" name="fin" value="{{ v.fin }}"></label>
-<label>Salario mensual<input name="salario" value="{{ v.salario }}" inputmode="decimal" required></label>
+<label>Salario mensual <span class="pista">Si lo cambias, aprueba antes las nóminas de los meses con el anterior</span><input name="salario" value="{{ v.salario }}" inputmode="decimal" required></label>
 <label>Clase de riesgo laboral<select name="riesgo">{% for c, t in riesgos.items() %}<option value="{{ c }}" {% if c|string == v.riesgo %}selected{% endif %}>{{ c }}, {{ t|porcentaje }}</option>{% endfor %}</select></label>
 <label>EPS<input name="eps" value="{{ v.eps }}" maxlength="80"></label><label>Fondo de pensión<input name="fondo_pension" value="{{ v.fondo_pension }}" maxlength="80"></label><label>Fondo de cesantías<input name="fondo_cesantias" value="{{ v.fondo_cesantias }}" maxlength="80"></label>
 <fieldset class="ancho">{% for c, n in [('auxilio', 'Tiene derecho al auxilio de transporte si gana hasta dos salarios mínimos'), ('integral', 'Salario integral'), ('pensionado', 'Ya es pensionado: no cotiza a pensión')] %}<label class="opcion"><input type="checkbox" name="{{ c }}" value="true" {% if v[c] %}checked{% endif %}>{{ n }}</label>{% endfor %}</fieldset>

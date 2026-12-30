@@ -22,7 +22,7 @@ PERMISOS: dict[str, set[Rol]] = {
     "pagar": {Rol.ADMINISTRADOR, Rol.OPERADOR},
     "parametrizar": {Rol.ADMINISTRADOR, Rol.CONTADOR},
     "nomina": {Rol.ADMINISTRADOR, Rol.CONTADOR},
-    # Quien no la prepara ni la aprueba no ve los sueldos.
+    # Los demás no ven los cálculos. Quien lleva el banco sí ve cada pago que salió.
     "ver_nomina": {Rol.ADMINISTRADOR, Rol.CONTADOR, Rol.APROBADOR},
     "libros": {Rol.ADMINISTRADOR, Rol.CONTADOR, Rol.APROBADOR},
     "contabilizar": {Rol.ADMINISTRADOR, Rol.CONTADOR},

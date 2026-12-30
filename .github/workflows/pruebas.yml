@@ -27,7 +27,9 @@ jobs:
       - name: Dependencias sin fallas de seguridad conocidas
         run: |
           uv export --frozen --no-dev --no-hashes -q > /tmp/requisitos.txt
-          uvx pip-audit -r /tmp/requisitos.txt --no-deps --disable-pip
+          # Pillow llega con fpdf2 y solo dibuja nuestro código QR. La falla es de ImageMath, que no
+          # se usa, y todavía no hay versión corregida. Quitar la excepción cuando la haya.
+          uvx pip-audit -r /tmp/requisitos.txt --no-deps --disable-pip --ignore-vuln CVE-2026-137940
   contenedor:
     runs-on: ubuntu-latest
     env:

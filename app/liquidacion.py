@@ -159,6 +159,8 @@ def mensual(
         raise ErrorNegocio("El salario integral ya incluye las horas extras y los recargos")
     if n.horas.get("recargo_nocturno", CERO) > 300 or any(v > 200 for v in n.horas.values()):
         raise ErrorNegocio("Revisa las horas: son demasiadas para un mes")
+    if persona.salario < p.minimo:
+        raise ErrorNegocio(f"El salario está por debajo del mínimo de {p.ano}, {pesos(p.minimo)}")
     diario = persona.salario / 30
 
     def devenga(clave: str, nombre: str, valor: D, cantidad: str = "") -> D:

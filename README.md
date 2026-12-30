@@ -1,10 +1,10 @@
 # TECCO Contable
 
-Software contable interno de TECCO IA. Esta primera fase controla cuentas de cobro recibidas,
-facturas por pagar y por cobrar, y pagos.
+Software contable interno de TECCO IA: ventas, compras, cuentas de cobro, bancos, facturación
+electrónica, nómina, libros y estados financieros.
 
-**Todavía no emite nada ante la DIAN.** Las facturas y los documentos soporte se hacen en la
-solución gratuita de la DIAN y aquí se registran.
+**Está en prueba con datos ficticios.** La facturación electrónica firma con un certificado de
+prueba y el envío a la DIAN viene apagado: nunca se ha probado contra su servicio.
 
 ## Probarlo en tu computador
 
@@ -20,7 +20,10 @@ Abre http://localhost:8000. Para verlo con datos ficticios, usa `python -m app.d
 `app.cli`; exige una base vacía.
 
 Primeros pasos: crea los conceptos y el banco en «Conceptos y retenciones», luego los terceros.
-Las cuentas contables y las tarifas de retención las define el contador; no viene ninguna cargada.
+El contador define las cuentas y las tarifas de retención. En «Plan de cuentas» puede cargar un Excel
+o un plan básico, y en «Contabilidad» confirma las cuentas que usan los comprobantes automáticos.
+
+`python -m app.demo --mes` agrega a la empresa ficticia un mes completo de movimientos.
 
 ## Desarrollo
 
@@ -47,6 +50,9 @@ Para correrlo sin Docker, define `DATABASE_URL` en `.env`. Las pruebas usan
 - Una cuenta programada no se aprueba hasta tener el número del documento real.
 - Cada línea del extracto respalda un solo pago. Lo dudoso lo decide una persona.
 - La reserva se calcula sobre la venta sin IVA, en proporción a lo cobrado, y su libro no se edita.
+- Todo comprobante cuadra y no se edita ni se borra: lo exige la base de datos, no solo la pantalla.
+- Un periodo cerrado no recibe comprobantes. Lo que llega tarde entra el primer día abierto.
+- Una nómina aprobada no cambia. Se anula, si no tiene pagos, y se hace de nuevo.
 - El dinero se guarda como decimal exacto. Las retenciones se redondean al peso.
 
 ## Lo que hace solo
@@ -60,7 +66,23 @@ Para correrlo sin Docker, define `DATABASE_URL` en `.env`. Las pruebas usan
 - **Cuentas programadas:** el servicio `tareas` las registra cada mes (`python -m app.tareas`).
 - **Avisos:** vencimientos, documento soporte, recibo de compras a crédito, contratos y calendario.
 
-Todavía no emite facturas ni documentos soporte, no lee notas crédito y no liquida nómina.
+- **Contabilidad:** cada documento, pago, entrada, salida y nómina produce su comprobante. Si falta
+  una cuenta, la operación sigue y queda en la lista de pendientes. Hay diario, mayor, balance de
+  prueba, estado de resultados, situación financiera, Excel, cierre de periodo y cierre anual.
+- **Nómina:** novedades, seguridad social, retención, prestaciones, prima, cesantías, liquidación
+  final, desprendible en PDF y pagos. Los valores legales de 2026 y 2027 están en `app/legales.py`
+  con sus fuentes: el contador debe confirmarlos antes de una nómina real.
+- **Documentos electrónicos:** factura de venta y documento soporte, con sus notas de anulación, en
+  XML firmado y PDF con código QR.
+
+## Lo que falta
+
+- Probar el envío con la DIAN: habilitación, numeración y certificado digital de la empresa.
+- Nómina electrónica (documento soporte de pago de nómina) y archivo plano de la planilla de aportes.
+- Notas débito, notas parciales y lectura de notas crédito recibidas.
+- Reglas de la reforma pensional, aportes durante licencias no remuneradas y cálculo de la
+  indemnización por despido.
+- Declaraciones de impuestos, información exógena y activos fijos con depreciación automática.
 
 ## Publicarlo en un servidor
 

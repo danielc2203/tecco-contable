@@ -1,3 +1,4 @@
+import threading
 import uuid
 from datetime import date, timedelta
 from decimal import Decimal as D
@@ -10,7 +11,17 @@ from sqlalchemy.exc import DBAPIError
 
 from app import banco, caja, contabilidad, emision, plan, tareas
 from app import servicios as s
-from app.models import Asiento, MovimientoBanco, Partida, TipoAsiento, TipoCaja, TipoDocumento
+from app.db import fabrica
+from app.models import (
+    Asiento,
+    Empresa,
+    MovimientoBanco,
+    Partida,
+    TipoAsiento,
+    TipoCaja,
+    TipoDocumento,
+    Usuario,
+)
 from tests.test_automatizacion import csv_banco
 from tests.test_emision import FISCALES
 from tests.test_reglas import Mundo
@@ -341,3 +352,28 @@ def test_recorrido_en_pantalla(nav, m):
     assert "No cuadra" not in nav.ver("/contabilidad/estados").text
     assert nav.ver("/contabilidad/excel").content.startswith(b"PK")
     assert m.ctx.db.scalar(select(Asiento.tipo).where(Asiento.numero == 2)) == TipoAsiento.MANUAL
+
+
+def test_dos_a_la_vez_no_duplican_comprobantes(m):
+    d = m.radicar()
+    d.estado = s.Estado.APROBADA
+    m.ctx.db.commit()
+    empresa, usuario = m.ctx.empresa.id, m.ctx.usuario.id
+    barrera, errores = threading.Barrier(4), []
+
+    def correr():
+        with fabrica()() as db:
+            ctx = s.Contexto(db, db.get(Empresa, empresa), db.get(Usuario, usuario), m.ctx.rol)
+            barrera.wait()
+            try:
+                contabilidad.contabilizar(ctx)
+            except Exception as e:
+                errores.append(e)
+
+    hilos = [threading.Thread(target=correr) for _ in range(4)]
+    for h in hilos:
+        h.start()
+    for h in hilos:
+        h.join()
+    assert not errores
+    assert m.ctx.db.scalars(select(Asiento.numero)).all() == [1]

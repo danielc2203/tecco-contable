@@ -2,30 +2,38 @@
 
 Solo funciona con la base vacía. Lee la clave de la entrada estándar.
 Con --funciones agrega contrato, cuenta programada, calendario y extracto a la empresa
-ficticia que ya existe.
+ficticia que ya existe. Con --mes agrega un mes completo: ventas, compras, bancos, nómina,
+comprobantes y un documento electrónico de prueba.
 """
 
 import getpass
 import sys
 import uuid
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 
 from sqlalchemy import select
 
-from app import banco, contratos, programados
+from app import banco, caja, contabilidad, contratos, emision, nomina, plan, programados, ubl
 from app import servicios as s
 from app.db import fabrica
+from app.legales import parametros
 from app.models import (
+    Asiento,
     BaseRetencion,
     Concepto,
     Contrato,
     Empresa,
     Membresia,
+    MovimientoBanco,
+    Nomina,
     Rol,
     Tercero,
+    TipoCaja,
     TipoConcepto,
     TipoDocumento,
+    TipoEmitido,
+    TipoNomina,
 )
 
 CORREO = "demo@ejemplo.co"
@@ -124,8 +132,236 @@ def completar(ctx: s.Contexto) -> None:
     )  # fmt: skip
 
 
+def mes_completo(ctx: s.Contexto) -> str:
+    """Un mes de una empresa inventada, para ver todos los libros con datos.
+
+    Usa el mes en curso si ya va terminando y, si no, el anterior.
+    """
+    db = ctx.db
+    if ctx.empresa.nit != NIT or db.scalar(ctx.listar(Nomina).limit(1)):
+        raise s.ErrorNegocio("No es la empresa ficticia o ya tiene el mes cargado")
+    if db.scalar(ctx.listar(Asiento, Asiento.ficha.is_not(None)).limit(1)):
+        raise s.ErrorNegocio("La empresa ficticia ya tiene comprobantes propios. No se cargó nada")
+    hoy, un_dia = s.hoy(), timedelta(days=1)
+    inicio = hoy.replace(day=1) if hoy.day >= 28 else (hoy.replace(day=1) - un_dia).replace(day=1)
+    fin = min(hoy, nomina.periodo(TipoNomina.MENSUAL, inicio.year, inicio.month)[1])
+    antes = (inicio - un_dia).replace(day=1)
+    apertura = antes - un_dia
+
+    def dia(n: int) -> date:
+        return inicio.replace(day=n)
+
+    # ---------- Cuentas ----------
+    plan.cargar_basico(ctx)
+
+    def concepto(tipo: TipoConcepto, nombre: str, cuenta: str, id_=None, **kw) -> Concepto:
+        return s.guardar_concepto(
+            ctx, id_=id_, tipo=tipo, nombre=nombre, cuenta=cuenta, activo=True, **kw
+        )
+
+    usuales = {
+        TipoConcepto.GASTO: "511035", TipoConcepto.INGRESO: "415540", TipoConcepto.BANCO: "111005",
+    }  # fmt: skip
+    for c in db.scalars(ctx.listar(Concepto, Concepto.cuenta == "")).all():
+        concepto(c.tipo, c.nombre, usuales[c.tipo], c.id)
+    contabilidad.guardar_papeles(ctx, contabilidad.propuestas(ctx))
+    corriente = db.scalar(
+        ctx.listar(Concepto, Concepto.tipo == TipoConcepto.BANCO).order_by(Concepto.id)
+    )
+    concepto(
+        corriente.tipo, corriente.nombre, corriente.cuenta, corriente.id,
+        saldo_inicial=Decimal(60000000),
+    )  # fmt: skip
+    for m in db.scalars(ctx.listar(MovimientoBanco, MovimientoBanco.motivo != "")).all():
+        motivo = m.motivo
+        banco.deshacer(ctx, m.id)
+        banco.explicar(ctx, m.id, motivo, "511510")
+    ahorros = concepto(TipoConcepto.BANCO, "Cuenta de ahorros", "112005")
+    ventas = concepto(TipoConcepto.INGRESO, "Proyectos de software", "415540")
+    nube = concepto(TipoConcepto.GASTO, "Nube e internet", "513555")
+    arriendo = concepto(TipoConcepto.GASTO, "Arriendo de oficina", "512010")
+    papeleria = concepto(TipoConcepto.GASTO, "Papelería", "519530")
+    contable = concepto(TipoConcepto.GASTO, "Asesoría contable", "511030")
+
+    def tarifa(nombre: str, porcentaje: str, cuenta: str) -> int:
+        return s.crear_tarifa(
+            ctx, nombre=nombre, base=BaseRetencion.SUBTOTAL, porcentaje=Decimal(porcentaje),
+            base_minima=Decimal(0), cuenta=cuenta, cuenta_a_favor="135515", desde=antes,
+        ).id  # fmt: skip
+
+    honorarios = tarifa("Honorarios (ejemplo)", "10", "236515")
+    servicios = tarifa("Software (ejemplo)", "3.5", "236525")
+    arrendamientos = tarifa("Arrendamientos (ejemplo)", "3.5", "236530")
+
+    # ---------- Personas ----------
+    lugar = dict(direccion="Calle 1 # 2-3", municipio="11001", codigo_postal="110111")
+
+    def tercero(nombre: str, numero: str, natural: bool) -> Tercero:
+        if not natural:
+            numero = f"{numero}-{s.digito_verificacion(numero)}"
+        return s.guardar_tercero(
+            ctx, id_=None, tipo_identificacion="CC" if natural else "NIT", identificacion=numero,
+            nombre=nombre, correo="nadie@ejemplo.co", obligado_a_facturar=not natural,
+            datos_pago="Banco Ejemplo, 000-000",
+            dian=dict(
+                **lugar, telefono="", persona_natural=natural, responsabilidades=[],
+                responsable_iva=not natural,
+            ),
+        )  # fmt: skip
+
+    cliente = tercero("Cliente de ejemplo SAS", "900000002", False)
+    proveedor = tercero("Nube de ejemplo SAS", "900000003", False)
+    inmobiliaria = tercero("Inmobiliaria de ejemplo SAS", "900000004", False)
+    contador = tercero("Contador de ejemplo", "1000011", True)
+    laura, pedro = (
+        tercero(n, c, True) for n, c in (("Laura Ejemplo", "1000012"), ("Pedro Ejemplo", "1000013"))
+    )
+    minimo = parametros(fin).minimo
+    for quien, cargo, salario, dependientes in (
+        (laura, "Desarrolladora", 4 * minimo, True),
+        (pedro, "Auxiliar administrativo", minimo, False),
+    ):
+        nomina.guardar_empleado(
+            ctx, id_=None, tercero_id=quien.id, cargo=cargo, tipo_contrato="indefinido",
+            inicio=antes, fin=None, salario=salario, integral=False, riesgo=1, auxilio=True,
+            pensionado=False, dependientes=dependientes, vivienda=Decimal(0),
+            prepagada=Decimal(0), eps="EPS de ejemplo", fondo_pension="Fondo de ejemplo",
+            fondo_cesantias="Fondo de ejemplo",
+        )  # fmt: skip
+
+    def manual(cuando: date, que: str, *renglones: tuple[str, int, int]) -> None:
+        contabilidad.registrar_manual(
+            ctx, ficha=uuid.uuid4(), fecha=cuando, descripcion=que,
+            renglones=[
+                contabilidad.Renglon(c, None, Decimal(d), Decimal(h)) for c, d, h in renglones
+            ],
+        )  # fmt: skip
+
+    manual(
+        apertura, "Saldos iniciales de la empresa ficticia", ("111005", 60000000, 0),
+        ("152805", 12000000, 0), ("310510", 128000000, 0), ("310505", 0, 200000000),
+    )  # fmt: skip
+
+    # ---------- Entradas, salidas, ventas y compras ----------
+    extracto: list[tuple[date, str, str, Decimal]] = []
+
+    def mover(cuando: date, tipo: TipoCaja, valor: int, que: str, cuenta="", destino=None) -> None:
+        referencia = f"M{len(extracto) + 1:03}"
+        caja.registrar(
+            ctx, ficha=uuid.uuid4(), tipo=tipo, fecha=cuando, banco_id=corriente.id,
+            valor=Decimal(valor), descripcion=que, cuenta=cuenta, referencia=referencia,
+            destino_id=destino,
+        )  # fmt: skip
+        signo = 1 if tipo == TipoCaja.ENTRADA else -1
+        extracto.append((cuando, que, referencia, Decimal(signo * valor)))
+
+    def documento(tipo, quien, que, numero, cuando, detalle, subtotal, tarifas, pago=None):
+        tasa = Decimal("0.19") if tipo != TipoDocumento.CUENTA_COBRO else Decimal(0)
+        d = s.guardar_documento(
+            ctx,
+            s.DatosDocumento(
+                ficha=uuid.uuid4(), tipo=tipo, tercero_id=quien.id, concepto_id=que.id,
+                numero=numero, descripcion=detalle, fecha=cuando,
+                vence=max(cuando + timedelta(days=30), hoy), subtotal=Decimal(subtotal),
+                iva=Decimal(subtotal) * tasa, tarifas=tarifas,
+            ),
+        )  # fmt: skip
+        if d.estado == s.Estado.RADICADA:
+            s.aprobar(ctx, d.id)
+        if pago:
+            referencia = f"D{d.id:03}"
+            s.registrar_pago(
+                ctx, d.id, ficha=uuid.uuid4(), banco_id=corriente.id, fecha=pago, valor=d.neto,
+                referencia=referencia,
+            )  # fmt: skip
+            signo = 1 if tipo == TipoDocumento.FACTURA_EMITIDA else -1
+            extracto.append((pago, quien.nombre, referencia, signo * d.neto))
+        return d
+
+    compra, venta = TipoDocumento.FACTURA_RECIBIDA, TipoDocumento.FACTURA_EMITIDA
+    mover(dia(2), TipoCaja.ENTRADA, 15000000, "Aporte de capital de los socios", "310510")
+    mover(dia(3), TipoCaja.TRASLADO, 10000000, "Traslado a ahorros", destino=ahorros.id)
+    documento(venta, cliente, ventas, "EJ-101", dia(4), "Portal web, primera entrega", 35000000,
+              [servicios], dia(15))  # fmt: skip
+    documento(venta, cliente, ventas, "EJ-102", dia(22), "Portal web, segunda entrega", 18000000,
+              [servicios])  # fmt: skip
+    documento(compra, inmobiliaria, arriendo, "ARR-12", dia(5), "Arriendo del mes", 2500000,
+              [arrendamientos], dia(5))  # fmt: skip
+    documento(compra, proveedor, nube, "NUB-77", dia(8), "Servidores y dominios", 1200000, [],
+              dia(12))  # fmt: skip
+    documento(compra, proveedor, papeleria, "NUB-81", dia(18), "Papelería y tóner", 280000, [])
+    cobro = documento(
+        TipoDocumento.CUENTA_COBRO, contador, contable, "7", dia(20), "Asesoría contable del mes",
+        1800000, [honorarios], dia(23),
+    )  # fmt: skip
+    mover(dia(16), TipoCaja.SALIDA, 214000, "Energía y teléfono", "513530")
+
+    # ---------- Nómina ----------
+    def liquidar(tipo: TipoNomina, mes: date, pago: date, planilla: date | None) -> None:
+        n = nomina.crear(ctx, tipo, mes.year, mes.month)
+        if mes == inicio and tipo == TipoNomina.MENSUAL:
+            uno, otro = n.volantes
+            nomina.guardar_novedades(ctx, uno.id, {"valores": {"bonificacion": Decimal(300000)}})
+            nomina.guardar_novedades(
+                ctx, otro.id,
+                {"dias": {"incapacidad_comun": Decimal(2)}, "horas": {"extra_diurna": Decimal(6)}},
+            )  # fmt: skip
+        nomina.aprobar(ctx, n.id)
+        datos = dict(banco_id=corriente.id, referencia=f"N{n.id:03}")
+        nomina.pagar(ctx, n.id, fecha=pago, **datos)
+        if planilla:
+            nomina.pagar_planilla(ctx, n.id, fecha=planilla, **datos)
+        for m in nomina.pagos_vigentes(ctx, n).values():
+            if m.fecha >= inicio:
+                quien = m.tercero.nombre if m.tercero_id else "PLANILLA DE APORTES"
+                extracto.append((m.fecha, quien, m.referencia, -m.valor))
+
+    liquidar(TipoNomina.MENSUAL, antes, inicio - un_dia, dia(10))
+    if inicio.month in (6, 12):
+        liquidar(TipoNomina.PRIMA, inicio, dia(18), None)
+    liquidar(TipoNomina.MENSUAL, inicio, fin, None)
+    manual(fin, "Depreciación de los computadores", ("516020", 333333, 0), ("159220", 0, 333333))
+
+    # ---------- Banco: todo cruza solo y quedan dos líneas para practicar ----------
+    extracto += [(fin, "GMF 4X1000", "", Decimal(-186400)), (fin, "CUOTA DE MANEJO", "",
+                                                           Decimal(-23800))]  # fmt: skip
+    lineas = "\n".join(f"{f};{d};{r};{v}" for f, d, r, v in sorted(extracto))
+    banco.importar(
+        ctx, corriente.id, "extracto-del-mes-ficticio.csv",
+        f"Fecha;Descripcion;Referencia;Valor\n{lineas}\n".encode(),
+    )  # fmt: skip
+
+    # ---------- Documentos electrónicos de prueba ----------
+    emision.guardar_fiscales(
+        ctx, **lugar, telefono="6010000000", correo="facturas@ejemplo.co", responsabilidades=[],
+        responsable_iva=True,
+    )  # fmt: skip
+    emision.preparar_pruebas(ctx)
+    emision.emitir(
+        ctx,
+        emision.DatosEmision(
+            ficha=uuid.uuid4(), tipo=TipoEmitido.FACTURA, tercero_id=cliente.id,
+            vence=hoy + timedelta(days=30), medio_pago="47", concepto_id=ventas.id,
+            lineas=[
+                ubl.Linea("Soporte técnico del portal", "SOP-1", Decimal(10), "HUR",
+                          Decimal(120000), Decimal(19))
+            ],
+        ),
+    )  # fmt: skip
+    emision.emitir(
+        ctx,
+        emision.DatosEmision(
+            ficha=uuid.uuid4(), tipo=TipoEmitido.SOPORTE, tercero_id=contador.id, vence=hoy,
+            medio_pago="47", documento_id=cobro.id,
+            lineas=[ubl.Linea(cobro.descripcion, "", Decimal(1), "94", cobro.subtotal, None)],
+        ),
+    )  # fmt: skip
+    quedan = contabilidad.contabilizar(ctx)
+    return f"Mes {inicio:%Y-%m} cargado. Registros sin contabilizar: {len(quedan)}"
+
+
 def main() -> None:
-    if "--funciones" in sys.argv:
+    if "--funciones" in sys.argv or "--mes" in sys.argv:
         with fabrica()() as db:
             miembro = db.scalar(
                 select(Membresia)
@@ -134,11 +370,14 @@ def main() -> None:
             )
             if miembro is None:
                 raise SystemExit("No existe la empresa ficticia")
+            cargar_en = mes_completo if "--mes" in sys.argv else completar
             try:
-                completar(s.Contexto(db, miembro.empresa, miembro.usuario, miembro.rol, True))
+                hecho = cargar_en(
+                    s.Contexto(db, miembro.empresa, miembro.usuario, miembro.rol, True)
+                )
             except s.ErrorNegocio as e:
                 raise SystemExit(str(e)) from e
-        print("Listo. Se agregaron los ejemplos.")
+        print(hecho or "Listo. Se agregaron los ejemplos.")
         return
     if sys.stdin.isatty():
         clave = getpass.getpass("Clave (mínimo 12 caracteres): ")

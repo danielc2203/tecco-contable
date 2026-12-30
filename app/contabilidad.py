@@ -324,7 +324,9 @@ def _provisionado(ctx: s.Contexto, cuenta: str, tercero_id: int) -> Decimal:
 
 
 def _de_nomina(ctx: s.Contexto, n: Nomina, cuentas: _Cuentas) -> Borrador:
-    b = Borrador(n.hasta, nombre_nomina(n))
+    # Si se aprueba antes de que acabe el periodo, no queda con fecha futura.
+    aprobada = n.aprobado_en.astimezone(s.BOGOTA).date()
+    b = Borrador(min(n.hasta, aprobada), nombre_nomina(n))
     for v in n.volantes:
         r, quien = Resultado.leer(v.calculo), v.empleado.tercero_id
         for x in r.devengos:

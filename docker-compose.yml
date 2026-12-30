@@ -19,6 +19,8 @@ services:
       DATABASE_URL: postgresql+psycopg://contable:${CLAVE_BD}@db:5432/contable
       SECRET_KEY: ${SECRET_KEY:?Define SECRET_KEY en el archivo .env}
       COOKIE_SEGURA: ${COOKIE_SEGURA:-true}
+      DIAN_ENVIO: ${DIAN_ENVIO:-false}
+      DIAN_PRODUCCION: ${DIAN_PRODUCCION:-false}
     volumes: ["soportes:/datos/soportes"]
     # Solo escucha en este equipo. Para publicarlo, pon delante un proxy con HTTPS.
     ports: ["127.0.0.1:${PUERTO:-8000}:8000"]

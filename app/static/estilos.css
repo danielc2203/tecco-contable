@@ -139,3 +139,5 @@ code { font: 14px ui-monospace, monospace; overflow-wrap: anywhere; }
 .nivel-4 td:first-child { padding-left: 22px; }
 .nivel-6 td:first-child { padding-left: 40px; }
 .nivel-8 td:first-child, .nivel-10 td:first-child { padding-left: 58px; }
+.fecha, td summary { white-space: nowrap; }
+@media (max-width: 860px) { .corta table { min-width: 0; } }

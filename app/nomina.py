@@ -60,7 +60,8 @@ def guardar_empleado(ctx: s.Contexto, *, id_: int | None, tercero_id: int, **dat
         raise s.ErrorNegocio("El contrato termina antes de empezar")
     if datos["riesgo"] not in legales.RIESGOS:
         raise s.ErrorNegocio("La clase de riesgo va de 1 a 5")
-    p = legales.parametros(max(s.hoy(), inicio))
+    # Cada nómina revisa además el mínimo de su año.
+    p = legales.parametros(max(min(s.hoy(), inicio), date(min(legales.ANOS), 1, 1)))
     if datos["integral"] and datos["salario"] < 13 * p.minimo:
         raise s.ErrorNegocio(f"El salario integral empieza en {s.pesos(13 * p.minimo)}")
     if datos["salario"] < p.minimo:
@@ -390,7 +391,7 @@ def aprobar(ctx: s.Contexto, id_: int) -> Nomina:
                 f"Los datos de {v.empleado.tercero.nombre} cambiaron. Recalcula y revisa de nuevo"
             )
     n.estado, n.aprobado_por = EstadoNomina.APROBADA, ctx.usuario.id
-    n.aprobado_en = datetime.now(s.BOGOTA)
+    n.aprobado_en = datetime.combine(s.hoy(), datetime.now(s.BOGOTA).timetz())
     ctx.auditar("aprobar", "nomina", n.id, neto=sum((v.neto for v in n.volantes), CERO))
     ctx.db.commit()
     s.contabilizar(ctx)

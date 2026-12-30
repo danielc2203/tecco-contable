@@ -161,12 +161,17 @@ class Servicio:
             raise SinRespuesta(f"La DIAN respondió con el código {r.status_code}")
         return raiz
 
-    def enviar(self, nombre: str, xml: bytes, set_pruebas: str = "") -> Respuesta:
+    def enviar(
+        self, nombre: str, xml: bytes, set_pruebas: str = "", *, nomina: bool = False
+    ) -> Respuesta:
         """El nombre va sin extensión. Con set de pruebas la respuesta llega después."""
         archivo = {
             "fileName": f"{nombre}.zip",
             "contentFile": base64.b64encode(empacar(f"{nombre}.xml", xml)).decode(),
         }
+        if nomina and not set_pruebas:
+            solo = {"contentFile": archivo["contentFile"]}
+            return self._leer(self._llamar("SendNominaSync", **solo))
         if not set_pruebas:
             return self._leer(self._llamar("SendBillSync", **archivo))
         raiz = self._llamar("SendTestSetAsync", **archivo, testSetId=set_pruebas)

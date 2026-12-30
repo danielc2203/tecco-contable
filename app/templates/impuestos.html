@@ -1,0 +1,23 @@
+{% extends 'base.html' %}{% from 'macros.html' import impuestos %}
+{% block titulo %}Impuestos{% endblock %}
+{% block contenido %}
+<div class="titulo"><h1>Impuestos</h1></div>
+{{ impuestos(cual) }}
+<form class="tarjeta filtros" method="get">
+<label>Año<input name="ano" value="{{ ano }}" inputmode="numeric" maxlength="4" required></label>
+{% if cual != 'retencion' %}<label>Se declara<select name="meses">{% for n, nombre in frecuencias.items() if n in ((2, 4, 12) if cual == 'iva' else (2, 12)) %}<option value="{{ n }}" {% if n == meses %}selected{% endif %}>{{ nombre }}</option>{% endfor %}</select></label>{% endif %}
+<label>Periodo<select name="numero">{% for nombre in periodos %}<option value="{{ loop.index }}" {% if loop.index == numero %}selected{% endif %}>{{ nombre }}</option>{% endfor %}</select></label>
+{% if cual == 'iva' %}<label>Saldo a favor anterior<input name="anterior" value="{{ anterior }}" inputmode="decimal" placeholder="0"></label>
+{% elif cual == 'retencion' %}<label>Tarifa de autorretención, %<input name="tarifa" value="{{ tarifa }}" inputmode="decimal" placeholder="1,10"></label>
+{% else %}<label>Tarifa por mil<input name="tarifa" value="{{ tarifa }}" inputmode="decimal" placeholder="10"></label><label>Ingresos de otros municipios<input name="fuera" value="{{ fuera }}" inputmode="decimal" placeholder="0"></label><label class="opcion"><input type="checkbox" name="tableros" value="si" {% if tableros %}checked{% endif %}>Avisos y tableros</label>{% endif %}
+<button class="secundario">Calcular</button><button class="secundario" name="excel" value="si">Descargar en Excel</button></form>
+{% if x.avisos %}<section class="nota apilado"><strong>Antes de declarar</strong><ul>{% for a in x.avisos %}<li>{{ a }}</li>{% endfor %}</ul></section>{% endif %}
+<section class="tarjeta"><h2>{{ x.titulo }}</h2><p class="suave">{{ ctx.empresa.nombre }}, NIT {{ ctx.empresa.nit }}. Del {{ x.desde }} al {{ x.hasta }}. Valores al múltiplo de mil más cercano.</p>
+<div class="tabla corta"><table><tbody>{% for titulo, casillas in x.partes %}<tr class="nivel-1"><td colspan="{{ 2 if cual == 'ica' else 3 }}">{{ titulo }}</td></tr>
+{% for c in casillas %}<tr {% if c.total %}class="neto"{% endif %}>{% if cual != 'ica' %}<td>{{ c.numero }}</td>{% endif %}<td>{{ c.nombre }}</td><td class="num">{{ c.valor|pesos }}</td></tr>{% endfor %}{% endfor %}</tbody></table></div></section>
+<section class="tarjeta"><h2>De dónde sale</h2>
+{% if x.soporte %}<div class="tabla"><table><thead><tr><th>Fecha</th><th>Documento</th><th>Tercero</th><th>Renglón</th><th class="num">Base</th><th class="num">Impuesto</th></tr></thead><tbody>
+{% for f in x.soporte %}<tr><td class="fecha">{{ f[0] }}</td><td>{{ f[1] }}</td><td>{{ f[3] }}</td><td>{{ f[4] }}</td><td class="num">{{ f[5]|pesos }}</td><td class="num">{{ f[6]|pesos }}</td></tr>{% endfor %}</tbody></table></div>
+{% else %}<p class="suave">No hay documentos con este impuesto en el periodo.</p>{% endif %}</section>
+<p class="pista">Es un borrador para el contador. La declaración se diligencia y se firma en {{ 'el portal del municipio' if cual == 'ica' else 'el portal de la DIAN' }}.</p>
+{% endblock %}

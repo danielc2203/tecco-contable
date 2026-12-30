@@ -6,7 +6,16 @@ from sqlalchemy.exc import DataError
 from starlette.exceptions import HTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
-from app import servicios, web, web_automatizacion, web_contabilidad, web_emision, web_nomina
+from app import (
+    servicios,
+    web,
+    web_automatizacion,
+    web_contabilidad,
+    web_emision,
+    web_impuestos,
+    web_nomina,
+    web_nomina_electronica,
+)
 from app.config import config
 
 
@@ -27,6 +36,8 @@ def crear_app() -> FastAPI:
     app.include_router(web_emision.router)
     app.include_router(web_contabilidad.router)
     app.include_router(web_nomina.router)
+    app.include_router(web_nomina_electronica.router)
+    app.include_router(web_impuestos.router)
 
     @app.middleware("http")
     async def cabeceras(request: Request, siguiente):

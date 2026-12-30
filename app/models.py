@@ -160,6 +160,11 @@ class Tercero(Base):
         String(60), default="R-99-PN", server_default="R-99-PN"
     )
     responsable_iva: Mapped[bool] = mapped_column(default=False, server_default=false())
+    # La DIAN pide separados los nombres de las personas en la nómina y en la exógena.
+    primer_nombre: Mapped[str] = mapped_column(String(60), default="", server_default="")
+    otros_nombres: Mapped[str] = mapped_column(String(60), default="", server_default="")
+    primer_apellido: Mapped[str] = mapped_column(String(60), default="", server_default="")
+    segundo_apellido: Mapped[str] = mapped_column(String(60), default="", server_default="")
 
     __table_args__ = (
         UniqueConstraint("empresa_id", "id"),
@@ -729,8 +734,17 @@ class DatosFiscales(Base):
     titular: Mapped[str] = mapped_column(String(300), default="")
     certificado_vence: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     certificado_de_prueba: Mapped[bool] = mapped_column(default=False)
+    # La nómina electrónica se registra y se habilita aparte de la factura.
+    nomina_ambiente: Mapped[str] = mapped_column(String(1), default="2", server_default="2")
+    nomina_software_id: Mapped[str] = mapped_column(String(40), default="", server_default="")
+    nomina_pin: Mapped[str] = mapped_column(String(300), default="", server_default="")
+    nomina_set_pruebas: Mapped[str] = mapped_column(String(60), default="", server_default="")
 
-    __table_args__ = (CheckConstraint("ambiente IN ('1', '2')", name="ck_fiscales_ambiente"),)
+    __table_args__ = (
+        CheckConstraint(
+            "ambiente IN ('1', '2') AND nomina_ambiente IN ('1', '2')", name="ck_fiscales_ambiente"
+        ),
+    )
 
 
 class Numeracion(Base):
@@ -1108,4 +1122,69 @@ class Volante(Base):
             ["empresa_id", "caja_id"], ["movimientos_caja.empresa_id", "movimientos_caja.id"]
         ),
         CheckConstraint("neto >= 0", name="ck_volantes_neto"),
+    )
+
+
+class TipoNominaElectronica(enum.StrEnum):
+    INDIVIDUAL = "individual"
+    REEMPLAZAR = "reemplazar"
+    ELIMINAR = "eliminar"
+
+
+class NominaElectronica(Base):
+    """Soporte de pago que se informa a la DIAN: uno por contrato y mes, y sus notas de ajuste."""
+
+    __tablename__ = "nominas_electronicas"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    empresa_id: Mapped[int] = mapped_column(ForeignKey("empresas.id"))
+    empleado_id: Mapped[int]
+    ano: Mapped[int]
+    mes: Mapped[int]
+    tipo: Mapped[TipoNominaElectronica] = mapped_column(enum_texto(TipoNominaElectronica))
+    ambiente: Mapped[str] = mapped_column(String(1))
+    prefijo: Mapped[str] = mapped_column(String(4))
+    consecutivo: Mapped[int]
+    numero: Mapped[str] = mapped_column(String(20))
+    predecesor_id: Mapped[int | None]
+    momento: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Lo que se informó, para saber si la nómina cambió después.
+    contenido: Mapped[dict] = mapped_column(JSON)
+    devengado: Mapped[Decimal] = mapped_column(Dinero)
+    deducido: Mapped[Decimal] = mapped_column(Dinero)
+    nota: Mapped[str] = mapped_column(String(300), default="")
+    codigo: Mapped[str] = mapped_column(String(96))
+    de_prueba: Mapped[bool]
+    xml: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    estado: Mapped[EstadoEmitido] = mapped_column(enum_texto(EstadoEmitido))
+    seguimiento: Mapped[str] = mapped_column(String(100), default="")
+    respuesta: Mapped[str] = mapped_column(Text, default="")
+    creado_por: Mapped[int] = mapped_column(ForeignKey("usuarios.id"))
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    empleado: Mapped[Empleado] = relationship(viewonly=True)
+    predecesor: Mapped["NominaElectronica | None"] = relationship(
+        viewonly=True,
+        primaryjoin="foreign(NominaElectronica.predecesor_id) == remote(NominaElectronica.id)",
+    )
+
+    __table_args__ = (
+        UniqueConstraint("empresa_id", "id"),
+        UniqueConstraint("empresa_id", "ambiente", "numero"),
+        # Cada documento tiene una sola nota encima.
+        UniqueConstraint("empresa_id", "predecesor_id"),
+        ForeignKeyConstraint(
+            ["empresa_id", "empleado_id"], ["empleados.empresa_id", "empleados.id"]
+        ),
+        ForeignKeyConstraint(
+            ["empresa_id", "predecesor_id"],
+            ["nominas_electronicas.empresa_id", "nominas_electronicas.id"],
+        ),
+        CheckConstraint(
+            "(tipo = 'individual') = (predecesor_id IS NULL)", name="ck_nominas_electronicas_nota"
+        ),
+        CheckConstraint(
+            "mes BETWEEN 1 AND 12 AND devengado >= 0 AND deducido >= 0",
+            name="ck_nominas_electronicas",
+        ),
     )

@@ -1,0 +1,23 @@
+{% extends 'base.html' %}{% from 'macros.html' import oculto, estado_emitido %}
+{% block titulo %}{{ x.numero }}{% endblock %}
+{% block contenido %}
+{% set edita = puede(ctx.rol, 'nomina') %}{% set elimina = x.tipo.value == 'eliminar' %}
+<div class="titulo"><div><h1>{{ 'Nómina electrónica' if x.tipo.value == 'individual' else 'Nota de ajuste' }} {{ x.numero }}</h1><div class="suave">{{ x.empleado.tercero.nombre }}, {{ periodo }}. Firmado el {{ x.momento|momento }}</div></div><div>{{ estado_emitido(x) }}</div></div>
+<div class="columnas"><div>
+{% if elimina %}<section class="tarjeta"><p>Elimina el documento <a href="/nomina-electronica/{{ x.predecesor.id }}">{{ x.predecesor.numero }}</a>.</p></section>
+{% else %}{% for titulo, renglones in grupos %}<section class="tarjeta"><h2>{{ titulo }}</h2><div class="tabla"><table><tbody>{% for nombre, detalle, valor in renglones %}<tr><td>{{ nombre }}<br><span class="suave pequeno">{{ detalle }}</span></td><td class="num">{{ valor|pesos }}</td></tr>{% endfor %}
+<tr class="neto"><td>Total</td><td class="num">{{ (x.devengado if loop.first else x.deducido)|pesos }}</td></tr></tbody></table></div></section>{% endfor %}{% endif %}
+<section class="tarjeta"><h2>Datos electrónicos</h2><table><tbody>
+<tr><td class="suave">CUNE</td><td><code>{{ x.codigo }}</code></td></tr>
+{% if x.predecesor and not elimina %}<tr><td class="suave">Reemplaza a</td><td><a href="/nomina-electronica/{{ x.predecesor.id }}">{{ x.predecesor.numero }}</a></td></tr>{% endif %}
+{% if x.nota %}<tr><td class="suave">Motivo</td><td>{{ x.nota }}</td></tr>{% endif %}
+{% if x.estado.value == 'aceptado' %}<tr><td class="suave">DIAN</td><td><a href="{{ consulta }}" rel="noopener noreferrer" target="_blank">Comprobar en la DIAN</a></td></tr>{% endif %}</tbody></table></section>
+{% if x.respuesta %}<section class="tarjeta"><h2>Respuesta de la DIAN</h2><ul>{% for r in x.respuesta.splitlines() %}<li>{{ r }}</li>{% endfor %}</ul></section>{% endif %}
+</div><div>
+<section class="tarjeta apilado"><h2>Archivos</h2><p><a class="boton secundario" href="/nomina-electronica/{{ x.id }}/xml">XML firmado</a></p><p><a href="/nomina-electronica?ano={{ x.ano }}&amp;mes={{ x.mes }}">Ver el mes</a></p></section>
+{% if edita %}<section class="tarjeta apilado"><h2>Cambios</h2>
+{% if x.estado.value == 'enviado' %}<form method="post" action="/nomina-electronica/{{ x.id }}/consultar">{{ oculto(csrf) }}<button>Consultar respuesta</button></form>{% if puede(ctx.rol, 'administrar') %}<details><summary>La DIAN no lo encuentra</summary><form method="post" action="/nomina-electronica/{{ x.id }}/destrabar">{{ oculto(csrf) }}<p class="pista">Úsalo solo si consultaste y la DIAN dice que no existe.</p><button class="secundario">Permitir enviarlo de nuevo</button></form></details>{% endif %}{% endif %}
+{% if x.estado.value in ('firmado', 'rechazado') %}<form method="post" action="/nomina-electronica/{{ x.id }}/firmar">{{ oculto(csrf) }}<p class="pista">Conserva el número y toma la fecha de hoy y los datos actuales.</p><button class="secundario">Firmar de nuevo</button></form>{% endif %}
+{% if not elimina %}<details><summary>Nota de ajuste</summary><form class="apilado" method="post" action="/nomina-electronica/{{ x.id }}/ajustar">{{ oculto(csrf) }}<fieldset><legend>Qué hace</legend><label class="opcion"><input type="radio" name="que" value="reemplazar" checked>Reemplaza el documento por lo que hoy dice la nómina</label><label class="opcion"><input type="radio" name="que" value="eliminar">Elimina el documento</label></fieldset><label>Motivo<input name="motivo" maxlength="300" required></label><button>Firmar la nota</button></form></details>{% endif %}</section>{% endif %}
+</div></div>
+{% endblock %}

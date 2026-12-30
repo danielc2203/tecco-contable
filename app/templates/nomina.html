@@ -2,7 +2,7 @@
 {% block titulo %}Nómina{% endblock %}
 {% block contenido %}
 {% set edita = puede(ctx.rol, 'nomina') %}
-<div class="titulo"><h1>Nómina</h1>{% if edita %}<a class="boton{{ ' secundario' if empleados }}" href="/nomina/empleados">Nuevo contrato</a>{% endif %}</div>
+<div class="titulo"><h1>Nómina</h1><div>{% if empleados %}<a class="boton secundario" href="/nomina-electronica">Nómina electrónica</a> {% endif %}{% if edita %}<a class="boton{{ ' secundario' if empleados }}" href="/nomina/empleados">Nuevo contrato</a>{% endif %}</div></div>
 {% if edita and empleados %}<form class="tarjeta" method="post" action="/nomina">{{ oculto(csrf) }}<h2>Liquidar</h2>
 <div class="filtros"><label>Qué<select name="tipo">{% for t, n in tipos.items() %}<option value="{{ t }}">{{ n }}</option>{% endfor %}</select></label><label>Mes<select name="mes">{% for m in range(1, 13) %}<option value="{{ m }}" {% if m == mes %}selected{% endif %}>{{ ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'][m - 1]|capitalize }}</option>{% endfor %}</select></label><label>Año<input name="ano" value="{{ ano }}" inputmode="numeric" maxlength="4" required></label><button>Crear borrador</button></div>
 <p class="pista">La prima toma el semestre del mes escogido y las cesantías, todo el año.</p></form>{% endif %}
@@ -13,6 +13,6 @@
 <td>{% if edita %}<div class="apilado"><a href="/nomina/empleados?editar={{ e.id }}">Editar</a>{% if e.fin and e.fin <= hoy() %}<form method="post" action="/nomina/empleados/{{ e.id }}/liquidar">{{ oculto(csrf) }}<button class="secundario">Liquidación final</button></form>{% endif %}</div>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
 {% elif edita %}<p>Crea a la persona en <a href="/terceros">Terceros</a> y después su contrato aquí. A quien trabaja por prestación de servicios se le paga con cuenta de cobro, no por nómina.</p>{% else %}<p class="suave">No hay contratos de trabajo.</p>{% endif %}</section>
 <section class="tarjeta"><h2>Valores legales</h2><div class="tabla"><table><thead><tr><th>Año</th><th class="num">Salario mínimo</th><th class="num">Auxilio de transporte</th><th class="num">UVT</th><th>Fuentes</th></tr></thead><tbody>{% for p in legales %}<tr><td>{{ p.ano }}</td><td class="num">{{ p.minimo|pesos }}</td><td class="num">{{ p.auxilio|pesos }}</td><td class="num">{{ p.uvt|pesos }}</td><td>{% for n, url in p.fuentes %}<a href="{{ url }}" rel="noreferrer">{{ n }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</td></tr>{% endfor %}</tbody></table></div>
-<p class="nota aparte">El contador debe confirmar estos valores y las tarifas con las normas oficiales antes de pagar una nómina real. El sistema todavía no transmite la nómina electrónica a la DIAN.</p>
+<p class="nota aparte">El contador debe confirmar estos valores y las tarifas con las normas oficiales antes de pagar una nómina real.</p>
 {% if edita %}<form class="aparte" method="post" action="/nomina/exoneracion">{{ oculto(csrf) }}<label class="opcion"><input type="checkbox" name="exonerada" value="true" {% if ctx.empresa.exonerada_aportes %}checked{% endif %}>La empresa está exonerada de aportes de salud, SENA e ICBF (artículo 114-1 del Estatuto Tributario)</label><button class="secundario">Guardar</button></form>{% endif %}</section>
 {% endblock %}

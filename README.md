@@ -24,6 +24,7 @@ El contador define las cuentas y las tarifas de retención. En «Plan de cuentas
 o un plan básico, y en «Contabilidad» confirma las cuentas que usan los comprobantes automáticos.
 
 `python -m app.demo --mes` agrega a la empresa ficticia un mes completo de movimientos.
+`python -m app.demo --dian` firma la nómina electrónica de los meses que ya tenía cargados.
 
 ## Desarrollo
 
@@ -72,17 +73,27 @@ Para correrlo sin Docker, define `DATABASE_URL` en `.env`. Las pruebas usan
 - **Nómina:** novedades, seguridad social, retención, prestaciones, prima, cesantías, liquidación
   final, desprendible en PDF y pagos. Los valores legales de 2026 y 2027 están en `app/legales.py`
   con sus fuentes: el contador debe confirmarlos antes de una nómina real.
+- **Nómina electrónica:** un documento firmado por contrato y mes, según el
+  esquema `NominaIndividual` 1.0.6, con notas para reemplazar o eliminar cuando la nómina cambia.
+- **PILA:** Excel con los datos de cada empleado, con el número de campo de la norma, para
+  digitarlos en la página del operador.
+- **Impuestos:** borradores de IVA (formulario 300), retención en la fuente (350) e ICA, con el
+  documento del que sale cada valor. Exógena en Excel: 1001, 1003, 1005, 1006, 1007, 1008, 1009 y
+  2276, con lo que falta por completar.
 - **Documentos electrónicos:** factura de venta y documento soporte, con sus notas de anulación, en
   XML firmado y PDF con código QR.
 
 ## Lo que falta
 
 - Probar el envío con la DIAN: habilitación, numeración y certificado digital de la empresa.
-- Nómina electrónica (documento soporte de pago de nómina) y archivo plano de la planilla de aportes.
+- Archivo plano de la planilla de aportes, para subirla sin digitar.
+- Confirmar el CUNE de la nómina electrónica en la habilitación: el ejemplo del anexo no se puede
+  reproducir con los datos que publica.
 - Notas débito, notas parciales y lectura de notas crédito recibidas.
 - Reglas de la reforma pensional, aportes durante licencias no remuneradas y cálculo de la
   indemnización por despido.
-- Declaraciones de impuestos, información exógena y activos fijos con depreciación automática.
+- Formato 1010 de socios, archivos XML de la exógena, declaraciones del régimen SIMPLE y activos
+  fijos con depreciación automática.
 
 ## Publicarlo en un servidor
 

@@ -3,7 +3,8 @@
 Solo funciona con la base vacía. Lee la clave de la entrada estándar.
 Con --funciones agrega contrato, cuenta programada, calendario y extracto a la empresa
 ficticia que ya existe. Con --mes agrega un mes completo: ventas, compras, bancos, nómina,
-comprobantes y un documento electrónico de prueba.
+comprobantes y un documento electrónico de prueba. Con --dian separa los nombres de las personas
+y firma la nómina electrónica de los meses ya cargados.
 """
 
 import getpass
@@ -14,7 +15,18 @@ from decimal import Decimal
 
 from sqlalchemy import select
 
-from app import banco, caja, contabilidad, contratos, emision, nomina, plan, programados, ubl
+from app import (
+    banco,
+    caja,
+    contabilidad,
+    contratos,
+    emision,
+    nomina,
+    nomina_electronica,
+    plan,
+    programados,
+    ubl,
+)
 from app import servicios as s
 from app.db import fabrica
 from app.legales import parametros
@@ -24,6 +36,7 @@ from app.models import (
     Concepto,
     Contrato,
     Empresa,
+    EstadoNomina,
     Membresia,
     MovimientoBanco,
     Nomina,
@@ -357,11 +370,36 @@ def mes_completo(ctx: s.Contexto) -> str:
         ),
     )  # fmt: skip
     quedan = contabilidad.contabilizar(ctx)
-    return f"Mes {inicio:%Y-%m} cargado. Registros sin contabilizar: {len(quedan)}"
+    return (
+        f"Mes {inicio:%Y-%m} cargado. Registros sin contabilizar: {len(quedan)}. {para_dian(ctx)}"
+    )
+
+
+def para_dian(ctx: s.Contexto) -> str:
+    """Lo que piden la nómina electrónica y la exógena. Repetirlo no duplica nada."""
+    if ctx.empresa.nit != NIT:
+        raise s.ErrorNegocio("No es la empresa ficticia. No se cargó nada")
+    for t in ctx.db.scalars(ctx.listar(Tercero)):
+        if t.tipo_identificacion == "CC" and not t.primer_nombre:
+            t.primer_nombre, t.primer_apellido = t.nombre.split()[0].upper(), "EJEMPLO"
+            t.persona_natural = True
+        if not t.municipio:
+            t.direccion, t.municipio = "Calle 1 # 2-3", "11001"
+    ctx.db.commit()
+    emision.preparar_pruebas(ctx)
+    firmados, faltas = 0, []
+    meses = ctx.db.scalars(
+        ctx.listar(Nomina, Nomina.estado == EstadoNomina.APROBADA).order_by(Nomina.hasta)
+    )
+    for ano, mes in dict.fromkeys((n.hasta.year, n.hasta.month) for n in meses):
+        nuevos, faltan = nomina_electronica.generar(ctx, ano, mes)
+        firmados, faltas = firmados + nuevos, faltas + faltan
+    return " ".join([f"Documentos de nómina electrónica firmados: {firmados}.", *faltas])
 
 
 def main() -> None:
-    if "--funciones" in sys.argv or "--mes" in sys.argv:
+    opciones = {"--funciones": completar, "--mes": mes_completo, "--dian": para_dian}
+    if pedida := next((o for o in opciones if o in sys.argv), None):
         with fabrica()() as db:
             miembro = db.scalar(
                 select(Membresia)
@@ -370,9 +408,8 @@ def main() -> None:
             )
             if miembro is None:
                 raise SystemExit("No existe la empresa ficticia")
-            cargar_en = mes_completo if "--mes" in sys.argv else completar
             try:
-                hecho = cargar_en(
+                hecho = opciones[pedida](
                     s.Contexto(db, miembro.empresa, miembro.usuario, miembro.rol, True)
                 )
             except s.ErrorNegocio as e:

@@ -83,6 +83,8 @@ details[open] summary { margin-bottom: 12px; }
 .aviso { background: #dcf5ea; color: #075239; }
 .error { background: #fde7e5; color: #8c1d18; }
 .nota { background: #fff2d6; color: #6b4600; padding: 12px 16px; border-radius: 8px; }
+section.nota { margin-bottom: 18px; }
+td.fecha { white-space: nowrap; }
 .entrada { display: grid; grid-template-columns: minmax(440px, 5fr) 6fr; min-height: 100vh; background: #fff; }
 .puerta { width: 100%; max-width: 432px; margin: auto; padding: 40px 32px; }
 .puerta .logo { display: block; width: 208px; height: auto; margin-bottom: 44px; }

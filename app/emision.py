@@ -117,9 +117,9 @@ def guardar_fiscales(
 
 
 def guardar_software(
-    ctx: s.Contexto, *, software_id: str, pin: str, set_pruebas: str, ambiente: str
+    ctx: s.Contexto, *, software_id: str, pin: str, set_pruebas: str, ambiente: str, nomina=False
 ) -> None:
-    """Datos que entrega la DIAN al registrar el software propio."""
+    """Datos que entrega la DIAN al registrar el software propio, uno para cada servicio."""
     ctx.exigir("administrar")
     datos = _fiscales(ctx)
     if ambiente not in (ubl.PRUEBAS, ubl.PRODUCCION):
@@ -133,13 +133,18 @@ def guardar_software(
         raise s.ErrorNegocio("Escribe el identificador del software")
     if pin and not re.fullmatch(r"[0-9]{5}", pin):
         raise s.ErrorNegocio("El PIN del software lleva 5 números")
-    if not pin and not datos.pin:
+    para = "nomina_" if nomina else ""
+    if not pin and not getattr(datos, f"{para}pin"):
         raise s.ErrorNegocio("Escribe el PIN del software")
-    datos.software_id, datos.set_pruebas = software_id.strip(), set_pruebas.strip()
-    datos.ambiente = ambiente
+    setattr(datos, f"{para}software_id", software_id.strip())
+    setattr(datos, f"{para}set_pruebas", set_pruebas.strip())
+    setattr(datos, f"{para}ambiente", ambiente)
     if pin:
-        datos.pin = cifrar(USO, pin)
-    ctx.auditar("editar", "software DIAN", ctx.empresa.id, ambiente=ambiente, cambio_pin=bool(pin))
+        setattr(datos, f"{para}pin", cifrar(USO, pin))
+    ctx.auditar(
+        "editar", "software DIAN", ctx.empresa.id, para="nómina" if nomina else "facturación",
+        ambiente=ambiente, cambio_pin=bool(pin),
+    )  # fmt: skip
     ctx.db.commit()
 
 
@@ -181,6 +186,9 @@ def preparar_pruebas(ctx: s.Contexto) -> None:
         _guardar_certificado(ctx, datos, firma.abrir(contenido, clave), contenido, clave)
     if not datos.software_id:
         datos.software_id, datos.pin = SOFTWARE_DE_PRUEBA, cifrar(USO, "12345")
+    if not datos.nomina_software_id:
+        datos.nomina_software_id = SOFTWARE_DE_PRUEBA
+        datos.nomina_pin = cifrar(USO, "12345")
     existentes = {
         n.tipo
         for n in ctx.db.scalars(
@@ -400,7 +408,7 @@ def _numeracion(ctx: s.Contexto, tipo: TipoEmitido, ambiente: str) -> Numeracion
     return n
 
 
-def _certificado(datos: DatosFiscales) -> firma.Certificado:
+def abrir_certificado(datos: DatosFiscales, ambiente: str) -> firma.Certificado:
     if not datos.titular:
         raise s.ErrorNegocio("Falta el certificado para firmar")
     try:
@@ -409,7 +417,7 @@ def _certificado(datos: DatosFiscales) -> firma.Certificado:
         )
     except firma.CertificadoInvalido as e:
         raise s.ErrorNegocio(str(e)) from e
-    if datos.ambiente == ubl.PRODUCCION and certificado.de_prueba:
+    if ambiente == ubl.PRODUCCION and certificado.de_prueba:
         raise s.ErrorNegocio("En producción se necesita un certificado comprado a una entidad")
     return certificado
 
@@ -418,7 +426,7 @@ def _firmar(ctx: s.Contexto, e: Emitido, n: Numeracion, datos: DatosFiscales, t:
     """Arma, firma y guarda el XML y el PDF con la hora de este momento."""
     if not (datos.software_id and datos.pin):
         raise s.ErrorNegocio("Falta el identificador y el PIN del software")
-    certificado = _certificado(datos)
+    certificado = abrir_certificado(datos, datos.ambiente)
     momento = datetime.now(s.BOGOTA).replace(microsecond=0)
     referencia = None
     if e.referencia_id:
@@ -689,7 +697,7 @@ def enviar(ctx: s.Contexto, id_: int, transporte=None) -> Emitido:
     if e.momento.astimezone(s.BOGOTA).date() != s.hoy():
         raise s.ErrorNegocio("Se firmó otro día. Fírmalo de nuevo antes de enviarlo")
     datos = _fiscales(ctx)
-    servicio = dian.Servicio(_certificado(datos), e.ambiente, transporte)
+    servicio = dian.Servicio(abrir_certificado(datos, e.ambiente), e.ambiente, transporte)
     # Queda marcado antes de llamar: si algo se corta, se consulta en vez de repetir el envío.
     e.estado = EstadoEmitido.ENVIADO
     ctx.auditar("enviar", "emitido", e.id, numero=e.numero, ambiente=e.ambiente)
@@ -708,7 +716,7 @@ def consultar(ctx: s.Contexto, id_: int, transporte=None) -> Emitido:
     e = _cargar(ctx, id_)
     if e.estado != EstadoEmitido.ENVIADO:
         raise s.ErrorNegocio("Este documento no está esperando respuesta")
-    servicio = dian.Servicio(_certificado(_fiscales(ctx)), e.ambiente, transporte)
+    servicio = dian.Servicio(abrir_certificado(_fiscales(ctx), e.ambiente), e.ambiente, transporte)
     codigo, seguimiento = e.codigo, e.seguimiento
     ctx.db.commit()
     try:

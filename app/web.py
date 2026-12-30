@@ -715,8 +715,16 @@ def guardar_tercero(
     telefono: Annotated[str, Form()] = "",
     responsabilidades: Annotated[list[str] | None, Form()] = None,
     responsable_iva: Annotated[bool, Form()] = False,
+    primer_nombre: Annotated[str, Form()] = "",
+    otros_nombres: Annotated[str, Form()] = "",
+    primer_apellido: Annotated[str, Form()] = "",
+    segundo_apellido: Annotated[str, Form()] = "",
 ):
     ctx.exigir("registrar")
+    separados = dict(
+        primer_nombre=primer_nombre, otros_nombres=otros_nombres, primer_apellido=primer_apellido,
+        segundo_apellido=segundo_apellido,
+    )  # fmt: skip
     factura = ctx.obtener(FacturaElectronica, _entero(factura_id, "")) if factura_id else None
     campos = dict(
         tipo_identificacion=tipo_identificacion, identificacion=identificacion, nombre=nombre,
@@ -737,6 +745,7 @@ def guardar_tercero(
                 "telefono": s._texto(telefono, "el teléfono", 30, obligatorio=False),
                 "persona_natural": persona_natural,
                 "responsable_iva": responsable_iva,
+                **s.validar_nombres(**separados),
             },
         )
     except s.ErrorNegocio as e:
@@ -744,7 +753,7 @@ def guardar_tercero(
         campos |= dict(
             persona_natural=persona_natural, direccion=direccion, municipio=municipio,
             codigo_postal=codigo_postal, telefono=telefono, responsable_iva=responsable_iva,
-            responsabilidades=";".join(responsabilidades or []),
+            responsabilidades=";".join(responsabilidades or []), **separados,
         )  # fmt: skip
         obligado = {"si": True, "no": False}.get(obligado_a_facturar)
         return _terceros(

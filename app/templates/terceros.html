@@ -16,6 +16,13 @@
     <fieldset class="ancho"><legend>¿Está obligado a facturar? <span class="pista">Se confirma en su RUT</span></legend>
       <label class="opcion"><input type="radio" name="obligado_a_facturar" value="si" required {% if v and v.obligado_a_facturar is sameas true %}checked{% endif %}>Sí, entrega factura electrónica</label>
       <label class="opcion"><input type="radio" name="obligado_a_facturar" value="no" {% if v and v.obligado_a_facturar is sameas false %}checked{% endif %}>No, entrega cuenta de cobro</label></fieldset>
+    <details class="ancho" {% if v and v.primer_nombre %}open{% endif %}><summary>Nombres separados, si es una persona</summary><div class="campos">
+      <label>Primer nombre<input name="primer_nombre" value="{{ v.primer_nombre }}" maxlength="60"></label>
+      <label>Otros nombres<input name="otros_nombres" value="{{ v.otros_nombres }}" maxlength="60"></label>
+      <label>Primer apellido<input name="primer_apellido" value="{{ v.primer_apellido }}" maxlength="60"></label>
+      <label>Segundo apellido<input name="segundo_apellido" value="{{ v.segundo_apellido }}" maxlength="60"></label>
+      <p class="pista ancho">La DIAN los pide así en la nómina electrónica y en la información exógena.</p>
+    </div></details>
     <details class="ancho" {% if v and v.municipio %}open{% endif %}><summary>Datos para emitirle factura o documento soporte</summary><div class="campos">
       {{ lugar(v) }}
       <label class="opcion"><input type="checkbox" name="persona_natural" value="true" {% if v and v.persona_natural %}checked{% endif %}>Es persona natural</label>

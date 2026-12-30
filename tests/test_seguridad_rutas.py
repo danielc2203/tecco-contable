@@ -13,13 +13,16 @@ from app import (
     contratos,
     facturas,
     nomina,
+    nomina_electronica,
     plan,
     programados,
     web,
     web_automatizacion,
     web_contabilidad,
     web_emision,
+    web_impuestos,
     web_nomina,
+    web_nomina_electronica,
 )
 from app import servicios as s
 from app.models import (
@@ -40,7 +43,15 @@ from tests.test_reglas import Mundo
 
 RUTAS = [
     (metodo, r.path)
-    for modulo in (web, web_automatizacion, web_emision, web_contabilidad, web_nomina)
+    for modulo in (
+        web,
+        web_automatizacion,
+        web_emision,
+        web_contabilidad,
+        web_nomina,
+        web_impuestos,
+        web_nomina_electronica,
+    )
     for r in modulo.router.routes
     if isinstance(r, APIRoute)
     for metodo in r.methods
@@ -68,7 +79,7 @@ def datos(m):
     facturas.importar(m.ctx, "a.xml", xml_factura())
     banco.importar(m.ctx, m.banco.id, "a.csv", csv_banco(("PAGO", "-5")))
     p = programar(m)
-    programados.agregar_obligacion(m.ctx, "Renta", s.hoy())
+    programados.agregar_obligacion(m.ctx, "Renta secreto", s.hoy())
     contratos.mover_reserva(m.ctx, usar=False, valor=Decimal(5), motivo="x")
     d = m.radicar()
     preparar(m)
@@ -85,8 +96,14 @@ def datos(m):
             contabilidad.Renglon("110505", None, Decimal(0), Decimal(7)),
         ],
     )  # fmt: skip
-    emplear(m, m.tercero("Empleada secreto", "CC", "1000222", False))
-    nomina.crear(m.ctx, TipoNomina.MENSUAL, s.hoy().year, s.hoy().month)
+    empleada = m.tercero("Empleada secreto", "CC", "1000222", False)
+    empleada.primer_nombre, empleada.primer_apellido = "EMPLEADA", "SECRETO"
+    m.ctx.db.commit()
+    emplear(m, empleada)
+    dia = s.hoy()
+    n = nomina.crear(m.ctx, TipoNomina.MENSUAL, dia.year, dia.month)
+    nomina.aprobar(m.ctx, n.id)
+    assert nomina_electronica.generar(m.ctx, dia.year, dia.month) == (1, [])
     return {"contrato": c, "programado": p, "documento": d}
 
 
@@ -119,7 +136,8 @@ def test_cada_rol_solo_hace_lo_suyo(m, datos):
             "/emision/1/anular", "/emision/software", "/emision/preparar-pruebas",
             "/movimientos", "/movimientos/1/reversar", "/contabilidad/reabrir",
             "/banco/movimientos/1/unir-caja", "/nomina/1/aprobar", "/nomina/1/anular",
-            "/nomina/1/pagar", "/nomina/1/planilla",
+            "/nomina/1/pagar", "/nomina/1/planilla", "/nomina-electronica/software",
+            "/nomina-electronica/preparar",
         ],
         Rol.APROBADOR: [
             "/nomina", "/nomina/empleados", "/nomina/empleados/1/liquidar", "/nomina/exoneracion",
@@ -132,6 +150,10 @@ def test_cada_rol_solo_hace_lo_suyo(m, datos):
             "/facturas/1/descartar", "/banco/movimientos/1/explicar", "/contratos", "/programados",
             "/reserva/movimientos", "/calendario", "/calendario/1", "/calendario/1/borrar",
             "/emision/nueva", "/emision/1/registrar", "/emision/ajustes", "/emision/numeraciones",
+            "/nomina-electronica", "/nomina-electronica/software", "/nomina-electronica/preparar",
+            "/nomina-electronica/1/ajustar", "/nomina-electronica/1/firmar",
+            "/nomina-electronica/1/enviar", "/nomina-electronica/1/consultar",
+            "/nomina-electronica/1/destrabar",
         ],
         Rol.OPERADOR: [
             "/nomina", "/nomina/empleados", "/nomina/empleados/1/liquidar", "/nomina/exoneracion",
@@ -146,6 +168,10 @@ def test_cada_rol_solo_hace_lo_suyo(m, datos):
             "/documentos/1/aprobar", "/equipo/1", "/aprobaciones", "/emision/ajustes",
             "/emision/software", "/emision/numeraciones", "/emision/preparar-pruebas",
             "/emision/1/anular", "/emision/1/destrabar",
+            "/nomina-electronica", "/nomina-electronica/software", "/nomina-electronica/preparar",
+            "/nomina-electronica/1/ajustar", "/nomina-electronica/1/firmar",
+            "/nomina-electronica/1/enviar", "/nomina-electronica/1/consultar",
+            "/nomina-electronica/1/destrabar",
         ],
     }  # fmt: skip
     campos = {
@@ -177,6 +203,9 @@ def test_cada_rol_solo_hace_lo_suyo(m, datos):
         "/nomina", "/nomina/1", "/nomina/volantes/1", "/nomina/volantes/1/pdf", "/nomina/1/excel",
         "/nomina/empleados", "/contabilidad", "/contabilidad/diario", "/contabilidad/excel",
         "/contabilidad/comprobantes/1", "/contabilidad/auxiliar", "/contabilidad/estados",
+        "/impuestos", "/impuestos/retencion", "/impuestos/ica", "/impuestos/exogena",
+        "/nomina-electronica", "/nomina-electronica/1", "/nomina-electronica/1/xml",
+        "/nomina/1/pila",
     ):  # fmt: skip
         assert nav.ver(ruta).status_code == 403, ruta
     assert ctx.db.get(Documento, datos["documento"].id).estado.value == "radicada"
@@ -205,7 +234,6 @@ def test_otra_empresa_no_ve_ni_toca_nada(m, datos, db):
                     "C-1",
                     "Bodega 7",
                     "FV-1",
-                    "Renta",
                     "SETP990",
                     "secreto",
                 ):
@@ -217,6 +245,17 @@ def test_otra_empresa_no_ve_ni_toca_nada(m, datos, db):
             archivos = {"archivo": ("a.pdf", b"%PDF-", "x")} if "soportes" in ruta else None
             r = nav.enviar(concreta(ruta), archivos=archivos, **campos)
         assert r.status_code == 404, (metodo, ruta)
+    # En los impuestos del periodo en curso, donde la primera empresa sí tiene datos.
+    dia = s.hoy()
+    for ruta in (
+        f"/impuestos?ano={dia.year}&numero=1&meses=12",
+        f"/impuestos/retencion?ano={dia.year}&numero={dia.month}",
+        f"/impuestos/ica?ano={dia.year}&numero=1&meses=12",
+        f"/impuestos/exogena?ano={dia.year}",
+        f"/nomina-electronica?ano={dia.year}&mes={dia.month}",
+    ):
+        texto = nav.ver(ruta).text
+        assert "Proveedor SAS" not in texto and "secreto" not in texto.lower(), ruta
     # Tampoco usando sus registros dentro de un formulario propio.
     for modelo, id_ in ((MovimientoBanco, 1), (Extracto, 1), (FacturaElectronica, 1)):
         with pytest.raises(s.NoExiste):
@@ -290,6 +329,12 @@ def test_entradas_absurdas_no_dan_error_del_servidor(nav, datos):
                  "/nomina/empleados?editar=9999", "/nomina/volantes/99999999999/pdf",
                  "/contabilidad/balance?nivel=x", "/contabilidad/excel?desde=x",
                  "/contabilidad/comprobantes/99999999999999999999", "/contratos/-1",
+                 "/impuestos?meses=5", "/impuestos?ano=1&numero=1", "/impuestos?ano=x",
+                 "/impuestos?anterior=x", "/impuestos?ano=2026&numero=99999999999",
+                 "/impuestos/retencion?tarifa=NaN", "/impuestos/retencion?tarifa=1e999999",
+                 "/impuestos/ica?fuera=-1", "/impuestos/ica?tarifa=<b>",
+                 "/impuestos/exogena?ano=1999", "/impuestos/exogena?ano=x",
+                 "/nomina-electronica?ano=x&mes=13", "/nomina-electronica/99999999999999999999",
                  "/documentos?q=%00"):  # fmt: skip
         assert nav.ver(ruta).status_code in (200, 404, 422), ruta
     basura = {k: "\x00'\"><x" for k in (

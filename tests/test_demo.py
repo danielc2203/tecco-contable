@@ -2,9 +2,9 @@ from datetime import date
 
 import pytest
 
-from app import banco, contabilidad, emision, nomina
+from app import banco, contabilidad, emision, exogena, impuestos, nomina
 from app import servicios as s
-from app.demo import CORREO, cargar, mes_completo
+from app.demo import CORREO, cargar, mes_completo, para_dian
 from app.models import Documento, Empresa, MovimientoCaja, Pago, Rol, TipoNomina, Usuario
 from app.seguridad import autenticar
 from tests.conftest import CLAVE
@@ -24,7 +24,17 @@ def test_un_mes_completo_cuadra(db, monkeypatch, hoy):
     monkeypatch.setattr(s, "hoy", lambda: hoy)
     cargar(db, CLAVE)
     ctx = s.Contexto(db, db.query(Empresa).one(), db.query(Usuario).one(), Rol.ADMINISTRADOR, True)
-    assert "sin contabilizar: 0" in mes_completo(ctx)
+    hecho = mes_completo(ctx)
+    assert "sin contabilizar: 0" in hecho and "firmados: 4." in hecho
+    assert "firmados: 0." in para_dian(ctx)
+    # Los borradores coinciden con los libros de una empresa con de todo.
+    for ano in {hoy.year, 2026}:
+        for mes in range(1, 13):
+            x = impuestos.retencion(ctx, ano, mes)
+            assert not any("En los libros" in a for a in x.avisos), (ano, mes, x.avisos)
+        x = impuestos.iva(ctx, date(ano, 1, 1), date(ano, 12, 31))
+        assert not any("En los libros" in a for a in x.avisos), x.avisos
+        exogena.armar(ctx, ano)
     for nombre, control, libros in contabilidad.pares_de_banco(ctx):
         assert control == libros, nombre
     assert contabilidad.situacion_financiera(ctx, hoy).diferencia == 0

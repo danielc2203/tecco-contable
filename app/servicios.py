@@ -147,6 +147,16 @@ def normalizar_identificacion(tipo: str, numero: str) -> str:
     return numero
 
 
+def validar_nombres(**partes: str) -> dict[str, str]:
+    """Nombres y apellidos por separado: o van el primero de cada uno, o ninguno."""
+    limpias = {
+        k: _texto(v, k.replace("_", " "), 60, obligatorio=False).upper() for k, v in partes.items()
+    }
+    if any(limpias.values()) and not (limpias["primer_nombre"] and limpias["primer_apellido"]):
+        raise ErrorNegocio("Escribe por separado al menos el primer nombre y el primer apellido")
+    return limpias
+
+
 def guardar_tercero(
     ctx: Contexto,
     *,

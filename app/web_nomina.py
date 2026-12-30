@@ -354,3 +354,12 @@ def descargar_excel(ctx: Ctx, id_: int):
         nomina.excel(ctx, id_), media_type=EXCEL,
         headers={"Content-Disposition": f'attachment; filename="nomina-{id_}.xlsx"'},
     )  # fmt: skip
+
+
+@router.get("/nomina/{id_}/pila")
+def descargar_pila(ctx: Ctx, id_: int):
+    ctx.exigir("ver_nomina")
+    return Response(
+        nomina.pila(ctx, id_), media_type=EXCEL,
+        headers={"Content-Disposition": f'attachment; filename="pila-{id_}.xlsx"'},
+    )  # fmt: skip

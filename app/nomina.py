@@ -598,6 +598,87 @@ def excel(ctx: s.Contexto, id_: int) -> bytes:
     return salida.getvalue()
 
 
+def pila(ctx: s.Contexto, id_: int) -> bytes:
+    """Datos para diligenciar la planilla de aportes, con el número de campo de la norma."""
+    n = ctx.obtener(Nomina, id_)
+    if n.tipo != TipoNomina.MENSUAL or n.estado != EstadoNomina.APROBADA:
+        raise s.ErrorNegocio("La planilla sale de una nómina mensual aprobada")
+    [x] = resumir(ctx, Nomina.id == id_)
+    p, filas = legales.parametros(n.hasta), []
+    for v in n.volantes:
+        r, e = x.resultados[v.id], v.empleado
+        t, dato = e.tercero, r.datos
+        total = {q.clave: q.valor for q in r.planilla}
+        ausente = {k: D(d) for k, d in v.novedades.get("dias", {}).items()}
+        ibc = D(dato["ibc"])
+        tarifa = CERO if e.pensionado else legales.solidaridad(ibc, p.minimo)
+        fondo = liquidacion.centena(liquidacion.peso(ibc * tarifa / 100))
+        solidaridad = liquidacion.centena(fondo * D("0.5") / tarifa) if tarifa else CERO
+        dias = D(dato["dias"]) - D(dato["sin_sueldo"])
+
+        def de(clave: str, base: D, total=total) -> list:
+            """Tarifa y valor de un aporte."""
+            valor = total.get(clave, CERO)
+            return [(valor * 100 / base).quantize(D("0.01")) if base else CERO, valor]
+
+        otros = max(total.get("sena", CERO), total.get("icbf", CERO))
+        filas.append([
+            t.tipo_identificacion, t.identificacion, "01", "01" if e.pensionado else "00",
+            t.primer_apellido, t.segundo_apellido, t.primer_nombre, t.otros_nombres,
+            e.inicio if n.desde <= e.inicio <= n.hasta else None,
+            e.fin if e.fin and n.desde <= e.fin <= n.hasta else None,
+            ausente.get("licencia_no_remunerada", CERO), ausente.get("incapacidad_comun", CERO),
+            ausente.get("licencia_paternidad", CERO),
+            ausente.get("vacaciones", CERO) + ausente.get("licencia_remunerada", CERO),
+            ausente.get("incapacidad_laboral", CERO),
+            "" if e.pensionado else e.fondo_pension, e.eps, "COMPLETAR", e.riesgo,
+            CERO if e.pensionado else dias, dias, D(dato["trabajados"]), dias, e.salario,
+            "SI" if e.integral else "NO", CERO if e.pensionado else ibc, ibc,
+            D(dato["ibc_riesgos"]), D(dato["ibc_caja"]),
+            CERO if e.pensionado else legales.PENSION, total.get("pension", CERO) - fondo,
+            solidaridad, fondo - solidaridad, *de("salud", ibc),
+            legales.RIESGOS[e.riesgo], total.get("riesgos", CERO), legales.CAJA,
+            total.get("caja", CERO), *de("sena", D(dato["ibc_caja"])),
+            *de("icbf", D(dato["ibc_caja"])), "NO" if otros else "SI",
+            sum(total.values(), CERO),
+        ])  # fmt: skip
+    libro = Workbook()
+    libro.remove(libro.active)
+    _hoja(
+        libro, "Cotizantes",
+        ["Tipo de documento", "Número de documento", "Tipo de cotizante (5)", "Subtipo (6)",
+         "Primer apellido", "Segundo apellido", "Primer nombre", "Otros nombres",
+         "Ingreso", "Retiro", "Días de licencia no remunerada", "Días de incapacidad general",
+         "Días de maternidad o paternidad", "Días de vacaciones o licencia remunerada",
+         "Días de incapacidad laboral", "Fondo de pensión (31)", "EPS (33)", "Caja (35)",
+         "Clase de riesgo", "Días pensión (36)", "Días salud (37)", "Días riesgos (38)",
+         "Días caja (39)", "Salario básico (40)", "Salario integral", "Base pensión (42)",
+         "Base salud (43)", "Base riesgos (44)", "Base caja (45)", "Tarifa pensión % (46)",
+         "Cotización pensión (47)", "Fondo de solidaridad (51)", "Fondo de subsistencia (52)",
+         "Tarifa salud % (54)", "Cotización salud (55)", "Tarifa riesgos % (61)",
+         "Cotización riesgos (63)", "Tarifa caja % (64)", "Aporte caja (65)",
+         "Tarifa SENA % (66)", "Aporte SENA (67)", "Tarifa ICBF % (68)", "Aporte ICBF (69)",
+         "Exonerado de salud, SENA e ICBF", "Total"],
+        filas,
+    )  # fmt: skip
+    _hoja(
+        libro, "Antes de pagar", ["Revisa"],
+        [
+            ["Es una ayuda para llenar la planilla en la página del operador. No es el archivo "
+             "plano que se sube."],
+            ["Escoge en el operador el código oficial de la EPS, el fondo de pensión, la ARL y la "
+             "caja."],
+            ["Compara el total del operador con el de aquí. El operador puede redondear distinto y "
+             "suma intereses si se paga tarde."],
+            ["En 2027 la tarifa de salud reúne lo del trabajador y lo del empleador sobre lo "
+             "que pase de tres salarios mínimos: confirma cómo lo pide el operador."],
+        ],
+    )  # fmt: skip
+    salida = BytesIO()
+    libro.save(salida)
+    return salida.getvalue()
+
+
 def desprendible(ctx: s.Contexto, volante_id: int) -> bytes:
     from app.representacion import crear_desprendible
 

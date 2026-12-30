@@ -123,3 +123,7 @@ code { font: 14px ui-monospace, monospace; overflow-wrap: anywhere; }
   .movimiento .num { text-align: left; }
   .columnas, .campos, .linea, .linea.banco, .movimiento { grid-template-columns: minmax(0, 1fr); }
 }
+.plan { list-style: none; margin: 0; padding: 0; }
+.plan .plan { padding-left: 22px; }
+.plan li { padding: 4px 0; }
+.plan details[open] > summary { margin-bottom: 4px; }

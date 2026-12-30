@@ -13,7 +13,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from app import banco, contratos, facturas, segundo_paso
+from app import banco, contratos, facturas, plan, segundo_paso
 from app import servicios as s
 from app.config import config
 from app.db import sesion_db
@@ -750,6 +750,7 @@ def _parametros(request, ctx, error=None):
         ).all(),
         tipos=list(TipoConcepto),
         bases=list(BaseRetencion),
+        cuentas=plan.movimiento(ctx),
     )
 
 

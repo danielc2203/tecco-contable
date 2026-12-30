@@ -55,6 +55,8 @@ Para correrlo sin Docker, define `DATABASE_URL` en `.env`. Las pruebas usan
   factura anterior, repite el concepto y las retenciones vigentes. Leer el XML no prueba que sea
   auténtico: cada documento enlaza la consulta del CUFE en la DIAN.
 - **Banco:** lee extractos en CSV o Excel y concilia lo que solo tiene una opción posible.
+- **Plan de cuentas:** se carga desde el Excel de Siigo o uno con Código y Nombre. Si el NIT del
+  archivo es de otra empresa, pide confirmar que ya se quitaron sus datos.
 - **Cuentas programadas:** el servicio `tareas` las registra cada mes (`python -m app.tareas`).
 - **Avisos:** vencimientos, documento soporte, recibo de compras a crédito, contratos y calendario.
 

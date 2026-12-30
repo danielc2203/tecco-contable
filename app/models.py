@@ -169,6 +169,26 @@ class Concepto(Base):
     )
 
 
+class Cuenta(Base):
+    """Cuenta del plan contable. El código dice de quién depende: 110505 es parte de 1105."""
+
+    __tablename__ = "cuentas"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    empresa_id: Mapped[int] = mapped_column(ForeignKey("empresas.id"))
+    codigo: Mapped[str] = mapped_column(String(10))
+    nombre: Mapped[str] = mapped_column(String(160))
+    activa: Mapped[bool] = mapped_column(default=True)
+
+    __table_args__ = (
+        UniqueConstraint("empresa_id", "codigo"),
+        CheckConstraint(
+            "codigo ~ '^[1-9]([0-9]|[0-9]{3}|[0-9]{5}|[0-9]{7}|[0-9]{9})?$'",
+            name="ck_cuentas_codigo",
+        ),
+    )
+
+
 class TarifaRetencion(Base):
     """Tarifa con vigencia. Un cambio legal se registra como una tarifa nueva."""
 

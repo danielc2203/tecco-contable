@@ -90,20 +90,25 @@ def leer_fecha(dato: object) -> date:
     raise s.ErrorNegocio(f"No entiendo la fecha «{texto[:30]}». Usa día/mes/año")
 
 
+def leer_excel(contenido: bytes, maximo: int) -> list[list[object]]:
+    """Primera hoja de un .xlsx. El archivo viene de afuera: se acota antes de abrirlo."""
+    try:
+        with zipfile.ZipFile(BytesIO(contenido)) as z:
+            if sum(i.file_size for i in z.infolist()) > MAXIMO_DESCOMPRIMIDO:
+                raise s.ErrorNegocio("El Excel es demasiado grande")
+        libro = load_workbook(BytesIO(contenido), read_only=True, data_only=True)
+        hoja = libro.worksheets[0]
+        return [list(f) for f in hoja.iter_rows(max_row=maximo, values_only=True)]
+    except (zipfile.BadZipFile, InvalidFileException, ParseError, KeyError, IndexError) as e:
+        raise s.ErrorNegocio("El Excel está dañado o no se puede leer") from e
+    except (ValueError, TypeError, AttributeError) as e:
+        # defusedxml y openpyxl avisan así de un archivo manipulado.
+        raise s.ErrorNegocio("El Excel está dañado o no se puede leer") from e
+
+
 def _filas(contenido: bytes) -> list[list[object]]:
     if contenido.startswith(b"PK\x03\x04"):
-        try:
-            with zipfile.ZipFile(BytesIO(contenido)) as z:
-                if sum(i.file_size for i in z.infolist()) > MAXIMO_DESCOMPRIMIDO:
-                    raise s.ErrorNegocio("El Excel es demasiado grande")
-            libro = load_workbook(BytesIO(contenido), read_only=True, data_only=True)
-            hoja = libro.worksheets[0]
-            return [list(f) for f in hoja.iter_rows(max_row=MAXIMO_FILAS + 50, values_only=True)]
-        except (zipfile.BadZipFile, InvalidFileException, ParseError, KeyError, IndexError) as e:
-            raise s.ErrorNegocio("El Excel está dañado o no se puede leer") from e
-        except (ValueError, TypeError, AttributeError) as e:
-            # defusedxml y openpyxl avisan así de un archivo manipulado.
-            raise s.ErrorNegocio("El Excel está dañado o no se puede leer") from e
+        return leer_excel(contenido, MAXIMO_FILAS + 50)
     if b"\x00" in contenido:
         raise s.ErrorNegocio("El extracto debe ser CSV o Excel (.xlsx)")
     try:

@@ -25,6 +25,7 @@
     <a href="/calendario" {% if ruta.startswith('/calendario') %}class="actual"{% endif %}>Calendario</a>
     <a href="/informes" {% if ruta == '/informes' %}class="actual"{% endif %}>Informes</a>
     <a href="/terceros" {% if ruta == '/terceros' %}class="actual"{% endif %}>Terceros</a>
+    <a href="/cuentas" {% if ruta.startswith('/cuentas') %}class="actual"{% endif %}>Plan de cuentas</a>
     <a href="/parametros" {% if ruta.startswith('/parametros') %}class="actual"{% endif %}>Conceptos y retenciones</a>
     {% if puede(ctx.rol, 'exportar') %}<a href="/exportar" {% if ruta == '/exportar' %}class="actual"{% endif %}>Para el contador</a>{% endif %}
     {% if puede(ctx.rol, 'administrar') %}<a href="/equipo" {% if ruta.startswith('/equipo') %}class="actual"{% endif %}>Equipo</a>{% endif %}

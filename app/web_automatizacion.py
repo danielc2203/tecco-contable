@@ -1,4 +1,4 @@
-"""Rutas de facturas electrónicas, banco, contratos, cuentas programadas, calendario e informes."""
+"""Rutas de facturas electrónicas, plan de cuentas, banco, contratos, programados e informes."""
 
 import uuid
 from typing import Annotated
@@ -7,7 +7,7 @@ from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import Response
 from sqlalchemy.orm import selectinload, undefer
 
-from app import banco, contratos, facturas, informes, programados
+from app import banco, contratos, facturas, informes, plan, programados
 from app import servicios as s
 from app.config import config
 from app.dinero import leer_porcentaje, leer_valor
@@ -15,6 +15,7 @@ from app.models import (
     Clase,
     Concepto,
     Contrato,
+    Cuenta,
     Extracto,
     FacturaElectronica,
     MovimientoBanco,
@@ -117,6 +118,62 @@ def descargar_factura(ctx: Ctx, id_: int, formato: str):
         media_type=f"application/{formato}",
         headers={"Content-Disposition": f'attachment; filename="factura-{factura.id}.{formato}"'},
     )
+
+
+# ---------- Plan de cuentas ----------
+
+
+def _cuentas(request, ctx, error=None, q="", editando=None, v=None):
+    todas = plan.listar(ctx)
+    return pagina(
+        request, "cuentas.html", ctx, estado=422 if error else 200, error=error,
+        clases=plan.arbol(todas),
+        halladas=plan.buscar(todas, q) if q.strip() else None,
+        total=len(todas), q=q, editando=editando, v=v or editando or {},
+    )  # fmt: skip
+
+
+@router.get("/cuentas")
+def ver_cuentas(request: Request, ctx: Ctx, q: str = "", editar: int | None = None):
+    return _cuentas(request, ctx, q=q, editando=ctx.obtener(Cuenta, editar) if editar else None)
+
+
+@router.post("/cuentas", dependencies=[CSRF])
+def guardar_cuenta(
+    request: Request,
+    ctx: Ctx,
+    id_: Annotated[str, Form(alias="id")] = "",
+    codigo: Annotated[str, Form()] = "",
+    nombre: Annotated[str, Form()] = "",
+    activa: Annotated[bool, Form()] = False,
+):
+    ctx.exigir("parametrizar")
+    editando = ctx.obtener(Cuenta, _entero(id_, "Cuenta no válida")) if id_ else None
+
+    def hacer():
+        if editando:
+            plan.editar(ctx, editando.id, nombre, activa)
+        else:
+            plan.agregar(ctx, codigo, nombre)
+
+    def ver(request, ctx, error):
+        v = dict(codigo=codigo, nombre=nombre, activa=activa)
+        return _cuentas(request, ctx, error, editando=editando, v=v)
+
+    return _intentar(request, ctx, hacer, "/cuentas", "Cuenta guardada", ver)
+
+
+@router.post("/cuentas/importar", dependencies=[CSRF])
+def importar_cuentas(
+    request: Request,
+    ctx: Ctx,
+    archivo: Annotated[UploadFile, File()],
+    es_modelo: Annotated[bool, Form()] = False,
+):
+    return _intentar(
+        request, ctx, lambda: plan.importar(ctx, _leer(archivo), es_modelo=es_modelo),
+        "/cuentas", "", _cuentas,
+    )  # fmt: skip
 
 
 # ---------- Banco ----------

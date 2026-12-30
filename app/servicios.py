@@ -20,6 +20,7 @@ from app.models import (
     Clase,
     Concepto,
     Contrato,
+    Cuenta,
     Documento,
     Empresa,
     Estado,
@@ -187,6 +188,23 @@ def guardar_tercero(
     return tercero
 
 
+def validar_cuenta(ctx: Contexto, codigo: str) -> str:
+    """Con un plan de cuentas cargado, solo se usan cuentas activas y del último nivel."""
+    codigo = codigo.strip()
+    if codigo and not re.fullmatch(r"[0-9]{1,20}", codigo):
+        raise ErrorNegocio("La cuenta contable solo lleva números")
+    if not codigo or not ctx.db.scalar(ctx.listar(Cuenta).limit(1)):
+        return codigo
+    cuenta = ctx.db.scalar(ctx.listar(Cuenta, Cuenta.codigo == codigo))
+    if cuenta is None or not cuenta.activa:
+        raise ErrorNegocio(f"La cuenta {codigo} no está activa en el plan de cuentas")
+    if ctx.db.scalar(
+        ctx.listar(Cuenta, Cuenta.codigo.startswith(codigo), Cuenta.codigo != codigo).limit(1)
+    ):
+        raise ErrorNegocio(f"La cuenta {codigo} agrupa otras: escoge una de ellas")
+    return codigo
+
+
 def guardar_concepto(
     ctx: Contexto,
     *,
@@ -198,9 +216,6 @@ def guardar_concepto(
     saldo_inicial: Decimal | None = None,
 ) -> Concepto:
     ctx.exigir("parametrizar")
-    cuenta = cuenta.strip()
-    if cuenta and not re.fullmatch(r"\d{1,20}", cuenta):
-        raise ErrorNegocio("La cuenta contable solo lleva números")
     nombre = _texto(nombre, "el nombre", 120)
     if id_:
         concepto = ctx.obtener(Concepto, id_)
@@ -215,7 +230,9 @@ def guardar_concepto(
         )
     ):
         raise ErrorNegocio("Ya existe un concepto con ese nombre")
-    concepto.nombre, concepto.cuenta, concepto.activo = nombre, cuenta, activo
+    if cuenta.strip() != (concepto.cuenta or ""):
+        cuenta = validar_cuenta(ctx, cuenta)
+    concepto.nombre, concepto.cuenta, concepto.activo = nombre, cuenta.strip(), activo
     if saldo_inicial is not None and concepto.tipo == TipoConcepto.BANCO:
         concepto.saldo_inicial = saldo_inicial
     ctx.db.add(concepto)
@@ -245,8 +262,7 @@ def crear_tarifa(
 ) -> TarifaRetencion:
     """Crea una tarifa. Si ya hay una vigente con el mismo nombre, la cierra el día anterior."""
     ctx.exigir("parametrizar")
-    if cuenta.strip() and not re.fullmatch(r"\d{1,20}", cuenta.strip()):
-        raise ErrorNegocio("La cuenta contable solo lleva números")
+    cuenta = validar_cuenta(ctx, cuenta)
     nombre = _texto(nombre, "el nombre", 120)
     # Bloquea la empresa para que dos cambios simultáneos no dejen vigencias cruzadas.
     ctx.db.scalar(select(Empresa.id).where(Empresa.id == ctx.empresa.id).with_for_update())
@@ -266,7 +282,7 @@ def crear_tarifa(
         base=base,
         porcentaje=porcentaje,
         base_minima=base_minima,
-        cuenta=cuenta.strip(),
+        cuenta=cuenta,
         desde=desde,
     )
     ctx.db.add(tarifa)

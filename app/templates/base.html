@@ -21,10 +21,12 @@
     <a href="/emision" {% if ruta.startswith('/emision') %}class="actual"{% endif %}>Emitir facturas y soportes</a>
     <a href="/facturas" {% if ruta.startswith('/facturas') %}class="actual"{% endif %}>Facturas recibidas (XML)</a>
     <a href="/banco" {% if ruta.startswith('/banco') %}class="actual"{% endif %}>Banco</a>
+    <a href="/movimientos" {% if ruta.startswith('/movimientos') %}class="actual"{% endif %}>Entradas y salidas</a>
     <a href="/contratos" {% if ruta.startswith('/contratos') or ruta.startswith('/reserva') %}class="actual"{% endif %}>Contratos y reserva</a>
     <a href="/programados" {% if ruta.startswith('/programados') %}class="actual"{% endif %}>Cuentas programadas</a>
     <a href="/calendario" {% if ruta.startswith('/calendario') %}class="actual"{% endif %}>Calendario</a>
     <a href="/informes" {% if ruta == '/informes' %}class="actual"{% endif %}>Informes</a>
+    {% if puede(ctx.rol, 'libros') %}<a href="/contabilidad" {% if ruta.startswith('/contabilidad') %}class="actual"{% endif %}>Contabilidad</a>{% endif %}
     <a href="/terceros" {% if ruta == '/terceros' %}class="actual"{% endif %}>Terceros</a>
     <a href="/cuentas" {% if ruta.startswith('/cuentas') %}class="actual"{% endif %}>Plan de cuentas</a>
     <a href="/parametros" {% if ruta.startswith('/parametros') %}class="actual"{% endif %}>Conceptos y retenciones</a>

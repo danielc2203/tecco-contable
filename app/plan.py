@@ -1,16 +1,19 @@
 """Plan de cuentas de cada empresa. Se arma desde un Excel o cuenta por cuenta."""
 
+import csv
 import re
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from sqlalchemy import select
 
 from app import servicios as s
 from app.banco import _simple, leer_excel
-from app.models import Concepto, Cuenta, Empresa, TarifaRetencion
+from app.models import Concepto, Cuenta, CuentaDeSistema, Empresa, Partida, TarifaRetencion
 
 NIVELES = (1, 2, 4, 6, 8, 10)
 MAXIMO_CUENTAS = 5000
+BASICO = Path(__file__).parent / "datos" / "plan_basico.csv"
 
 
 def padre(codigo: str) -> str:
@@ -70,6 +73,7 @@ def _bloquear(ctx: s.Contexto) -> None:
 def _en_uso(ctx: s.Contexto) -> dict[str, str]:
     usos = {t.cuenta: t.nombre for t in ctx.db.scalars(ctx.listar(TarifaRetencion)) if not t.hasta}
     usos |= {c.cuenta: c.nombre for c in ctx.db.scalars(ctx.listar(Concepto, Concepto.activo))}
+    usos |= {c.cuenta: "Contabilidad, Ajustes" for c in ctx.db.scalars(ctx.listar(CuentaDeSistema))}
     usos.pop("", None)
     return usos
 
@@ -86,6 +90,14 @@ def _crear(ctx: s.Contexto, nuevas: list[tuple[str, str, bool]]) -> None:
         raise s.ErrorNegocio(
             f"«{usos[codigo]}» usa la cuenta {codigo}. Cámbiale la cuenta antes de dividirla"
         )
+    nuevos_grupos = _grupos(c for c, _, _ in nuevas) - _grupos(existentes)
+    con_saldo = ctx.db.scalar(
+        select(Partida.cuenta)
+        .where(Partida.empresa_id == ctx.empresa.id, Partida.cuenta.in_(nuevos_grupos))
+        .limit(1)
+    )
+    if con_saldo:
+        raise s.ErrorNegocio(f"La cuenta {con_saldo} ya tiene movimientos y no se puede dividir")
     ctx.db.add_all(
         Cuenta(empresa_id=ctx.empresa.id, codigo=codigo, nombre=nombre, activa=activa)
         for codigo, nombre, activa in nuevas
@@ -167,3 +179,15 @@ def importar(ctx: s.Contexto, contenido: bytes, *, es_modelo: bool = False) -> s
     ctx.auditar("importar", "cuenta", "", nuevas=len(nuevas), existentes=len(leidas) - len(nuevas))
     ctx.db.commit()
     return f"Cuentas agregadas: {len(nuevas)}. Ya estaban: {len(leidas) - len(nuevas)}"
+
+
+def cargar_basico(ctx: s.Contexto) -> str:
+    """Agrega las cuentas más comunes de una empresa de servicios, sin tocar las que existan."""
+    _bloquear(ctx)
+    existentes = {c.codigo for c in listar(ctx)}
+    with BASICO.open(encoding="utf-8", newline="") as archivo:
+        nuevas = [(c, n, True) for c, n in csv.reader(archivo) if c not in existentes]
+    _crear(ctx, nuevas)
+    ctx.auditar("importar", "cuenta", "", nuevas=len(nuevas), origen="plan básico")
+    ctx.db.commit()
+    return f"Cuentas agregadas: {len(nuevas)}. Ajústalas antes de contabilizar"

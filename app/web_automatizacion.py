@@ -5,6 +5,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import Response
+from sqlalchemy import or_
 from sqlalchemy.orm import selectinload, undefer
 
 from app import banco, contratos, facturas, informes, plan, programados
@@ -176,6 +177,11 @@ def importar_cuentas(
     )  # fmt: skip
 
 
+@router.post("/cuentas/basico", dependencies=[CSRF])
+def cargar_plan_basico(request: Request, ctx: Ctx):
+    return _intentar(request, ctx, lambda: plan.cargar_basico(ctx), "/cuentas", "", _cuentas)
+
+
 # ---------- Banco ----------
 
 
@@ -187,12 +193,20 @@ def _banco(request, ctx, error=None):
         bancos=[x.banco for x in saldos if x.banco.activo],
         propuestas=banco.propuestas(ctx),
         ficha=uuid.uuid4,
+        cuentas=plan.movimiento(ctx),
         cerrados=ctx.db.scalars(
             ctx.listar(
                 MovimientoBanco,
-                MovimientoBanco.pago_id.is_not(None) | (MovimientoBanco.motivo != ""),
+                or_(
+                    MovimientoBanco.pago_id.is_not(None),
+                    MovimientoBanco.caja_id.is_not(None),
+                    MovimientoBanco.motivo != "",
+                ),
             )
-            .options(selectinload(MovimientoBanco.pago), selectinload(MovimientoBanco.banco))
+            .options(
+                selectinload(MovimientoBanco.pago), selectinload(MovimientoBanco.banco),
+                selectinload(MovimientoBanco.caja),
+            )
             .order_by(MovimientoBanco.fecha.desc(), MovimientoBanco.id.desc())
             .limit(100)
         ).all(),
@@ -239,6 +253,15 @@ def unir_movimiento(request: Request, ctx: Ctx, id_: int, pago_id: Annotated[str
     )  # fmt: skip
 
 
+@router.post("/banco/movimientos/{id_}/unir-caja", dependencies=[CSRF])
+def unir_a_caja(request: Request, ctx: Ctx, id_: int, caja_id: Annotated[str, Form()] = ""):
+    return _intentar(
+        request, ctx,
+        lambda: banco.unir_caja(ctx, id_, _entero(caja_id, "Escoge la entrada o salida")),
+        "/banco", "Movimiento conciliado", _banco,
+    )  # fmt: skip
+
+
 @router.post("/banco/movimientos/{id_}/pagar", dependencies=[CSRF])
 def pagar_con_movimiento(
     request: Request,
@@ -257,10 +280,16 @@ def pagar_con_movimiento(
 
 
 @router.post("/banco/movimientos/{id_}/explicar", dependencies=[CSRF])
-def explicar_movimiento(request: Request, ctx: Ctx, id_: int, motivo: Annotated[str, Form()] = ""):
+def explicar_movimiento(
+    request: Request,
+    ctx: Ctx,
+    id_: int,
+    motivo: Annotated[str, Form()] = "",
+    cuenta: Annotated[str, Form()] = "",
+):
     return _intentar(
-        request, ctx, lambda: banco.explicar(ctx, id_, motivo), "/banco", "Movimiento cerrado",
-        _banco,
+        request, ctx, lambda: banco.explicar(ctx, id_, motivo, cuenta), "/banco",
+        "Movimiento cerrado", _banco,
     )  # fmt: skip
 
 

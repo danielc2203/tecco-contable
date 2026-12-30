@@ -1,0 +1,14 @@
+{% extends 'base.html' %}{% from 'macros.html' import libros, periodo %}
+{% block titulo %}Estados financieros{% endblock %}
+{% block contenido %}
+{% macro bloque(b) %}{% for c, nombre, valor, largo in b.filas %}<tr class="nivel-{{ largo }}"><td>{{ nombre or c }}</td><td class="num">{{ valor|pesos }}</td></tr>{% endfor %}<tr><td><strong>Total {{ b.titulo|lower }}</strong></td><td class="num"><strong>{{ b.total|pesos }}</strong></td></tr>{% endmacro %}
+<div class="titulo"><h1>Contabilidad</h1></div>
+{{ libros('/contabilidad/estados', desde, hasta) }}
+<form class="filtros" method="get">{{ periodo(desde, hasta) }}<button class="secundario">Ver periodo</button><a class="boton secundario" href="/contabilidad/excel?desde={{ desde }}&hasta={{ hasta }}">Descargar libros en Excel</a></form>
+<section class="tarjeta"><h2>Estado de situación financiera</h2><p class="suave">{{ ctx.empresa.nombre }}, NIT {{ ctx.empresa.nit }}. A {{ hasta }}, en pesos colombianos.</p><div class="tabla"><table><tbody>
+{{ bloque(f.activo) }}{{ bloque(f.pasivo) }}{{ bloque(f.patrimonio) }}<tr><td>Resultado que falta llevar al patrimonio con el cierre anual</td><td class="num">{{ f.resultado|pesos }}</td></tr>
+<tr class="neto"><td>Pasivo más patrimonio</td><td class="num">{{ (f.pasivo.total + f.patrimonio.total + f.resultado)|pesos }}</td></tr></tbody></table></div>{% if f.diferencia %}<p class="error">No cuadra por {{ f.diferencia|pesos }}.</p>{% endif %}</section>
+<section class="tarjeta"><h2>Estado de resultados</h2><p class="suave">Del {{ desde }} al {{ hasta }}, en pesos colombianos.</p><div class="tabla"><table><tbody>
+{{ bloque(r.ingresos) }}{{ bloque(r.costos) }}<tr class="neto"><td>Utilidad bruta</td><td class="num">{{ r.bruta|pesos }}</td></tr>{{ bloque(r.gastos) }}<tr class="neto"><td>Utilidad operacional</td><td class="num">{{ r.operacional|pesos }}</td></tr>{{ bloque(r.otros_ingresos) }}{{ bloque(r.otros_gastos) }}<tr class="neto"><td>Resultado antes de impuestos</td><td class="num">{{ r.antes_de_impuestos|pesos }}</td></tr>{{ bloque(r.impuestos) }}<tr class="neto"><td>Resultado del periodo</td><td class="num">{{ r.neta|pesos }}</td></tr></tbody></table></div></section>
+<p class="pista">Son un borrador para el contador: faltan sus ajustes, las notas y las firmas.</p>
+{% endblock %}

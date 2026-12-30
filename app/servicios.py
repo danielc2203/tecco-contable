@@ -115,6 +115,13 @@ def _texto(valor: str, nombre: str, maximo: int, *, obligatorio: bool = True) ->
     return valor
 
 
+def contabilizar(ctx: Contexto) -> None:
+    """Arma los comprobantes que falten. Se llama después de guardar la operación."""
+    from app import contabilidad
+
+    contabilidad.contabilizar(ctx)
+
+
 # ---------- Terceros y parámetros ----------
 
 
@@ -252,6 +259,7 @@ def guardar_concepto(
         saldo_inicial=concepto.saldo_inicial or 0,
     )
     ctx.db.commit()
+    contabilizar(ctx)
     return concepto
 
 
@@ -264,10 +272,12 @@ def crear_tarifa(
     base_minima: Decimal,
     cuenta: str,
     desde: date,
+    cuenta_a_favor: str = "",
 ) -> TarifaRetencion:
     """Crea una tarifa. Si ya hay una vigente con el mismo nombre, la cierra el día anterior."""
     ctx.exigir("parametrizar")
     cuenta = validar_cuenta(ctx, cuenta)
+    cuenta_a_favor = validar_cuenta(ctx, cuenta_a_favor)
     nombre = _texto(nombre, "el nombre", 120)
     # Bloquea la empresa para que dos cambios simultáneos no dejen vigencias cruzadas.
     ctx.db.scalar(select(Empresa.id).where(Empresa.id == ctx.empresa.id).with_for_update())
@@ -288,6 +298,7 @@ def crear_tarifa(
         porcentaje=porcentaje,
         base_minima=base_minima,
         cuenta=cuenta,
+        cuenta_a_favor=cuenta_a_favor,
         desde=desde,
     )
     ctx.db.add(tarifa)
@@ -448,6 +459,7 @@ def guardar_documento(
         retenciones=[f"{r.nombre}: {r.valor}" for r in retenciones],
     )
     ctx.db.commit()
+    contabilizar(ctx)
     return documento
 
 
@@ -496,6 +508,7 @@ def _calcular_retenciones(
                 tarifa_id=tarifa.id,
                 nombre=tarifa.nombre,
                 cuenta=tarifa.cuenta,
+                cuenta_a_favor=tarifa.cuenta_a_favor,
                 base=base,
                 porcentaje=tarifa.porcentaje,
                 valor=valor,
@@ -528,6 +541,7 @@ def aprobar(ctx: Contexto, documento_id: int) -> Documento:
         estado=documento.estado.value,
     )
     ctx.db.commit()
+    contabilizar(ctx)
     return documento
 
 
@@ -570,6 +584,7 @@ def anular(ctx: Contexto, documento_id: int, motivo: str, *, sistema: bool = Fal
         "anular", "documento", documento.id, codigo=documento.codigo, motivo=documento.motivo
     )
     ctx.db.commit()
+    contabilizar(ctx)
     return documento
 
 
@@ -652,7 +667,7 @@ def registrar_pago(
     movimiento = None
     if movimiento_id:
         movimiento = ctx.obtener(MovimientoBanco, movimiento_id, bloquear=True)
-        if movimiento.pago_id or movimiento.motivo:
+        if movimiento.conciliado:
             raise ErrorNegocio("Ese movimiento del banco ya está conciliado")
         if (movimiento.banco_id, movimiento.valor) != (banco.id, signo * valor):
             raise ErrorNegocio("El movimiento del banco no corresponde a este pago")
@@ -676,6 +691,7 @@ def registrar_pago(
         "pagar", "documento", documento.id, codigo=documento.codigo, valor=valor, pago=pago.id
     )
     ctx.db.commit()
+    contabilizar(ctx)
     return pago
 
 
@@ -749,6 +765,7 @@ def reversar_pago(ctx: Contexto, pago_id: int, motivo: str) -> Pago:
         motivo=reverso.motivo,
     )
     ctx.db.commit()
+    contabilizar(ctx)
     return reverso
 
 
@@ -886,9 +903,7 @@ def _pendientes(ctx: Contexto, dia: date) -> list[tuple[str, str]]:
     )
     if facturas:
         avisos.append((f"Facturas electrónicas por registrar: {facturas}", "/facturas"))
-    movimientos = cuantos(
-        MovimientoBanco, MovimientoBanco.pago_id.is_(None), MovimientoBanco.motivo == ""
-    )
+    movimientos = cuantos(MovimientoBanco, *MovimientoBanco.abiertos())
     if movimientos:
         avisos.append((f"Movimientos del banco sin conciliar: {movimientos}", "/banco"))
     for p in ctx.db.scalars(ctx.listar(Programado, Programado.activo, Programado.error != "")):

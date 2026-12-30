@@ -1,0 +1,11 @@
+{% extends 'base.html' %}{% from 'macros.html' import oculto %}
+{% block titulo %}Comprobante {{ a.numero }}{% endblock %}
+{% block contenido %}
+<div class="titulo"><h1>Comprobante {{ a.numero }}</h1><a class="boton secundario" href="/contabilidad/diario?desde={{ a.fecha.replace(day=1) }}&hasta={{ a.fecha }}">Libro diario</a></div>
+<section class="tarjeta"><p><strong>{{ a.descripcion }}</strong><br><span class="suave">{{ a.fecha }}, {{ tipos[a.tipo] }}. {{ 'Registrado por ' + a.usuario.nombre if a.usuario else 'Registrado por el sistema' }}, {{ a.creado_en|momento }}</span></p>
+{% if enlace %}<p><a href="{{ enlace }}">Ver el registro que lo produjo</a></p>{% endif %}{% if reverso %}<p class="nota">Reversado por el <a href="/contabilidad/comprobantes/{{ reverso.id }}">comprobante {{ reverso.numero }}</a>.</p>{% endif %}
+<div class="tabla"><table><thead><tr><th>Cuenta</th><th>Tercero</th><th class="num">Débito</th><th class="num">Crédito</th></tr></thead><tbody>
+{% for p in a.partidas %}<tr><td><a href="/contabilidad/auxiliar?cuenta={{ p.cuenta }}">{{ p.cuenta }}</a> {{ nombres.get(p.cuenta, '') }}{% if p.detalle %}<br><span class="suave pequeno">{{ p.detalle }}</span>{% endif %}</td><td>{{ p.tercero.nombre if p.tercero }}</td><td class="num">{{ p.debito|pesos if p.debito }}</td><td class="num">{{ p.credito|pesos if p.credito }}</td></tr>{% endfor %}
+<tr class="neto"><td colspan="2">Sumas iguales</td><td class="num">{{ a.partidas|sum(attribute='debito')|pesos }}</td><td class="num">{{ a.partidas|sum(attribute='credito')|pesos }}</td></tr></tbody></table></div>
+{% if a.tipo.value == 'manual' and not reverso and puede(ctx.rol, 'contabilizar') %}<details class="aparte"><summary>Reversar</summary><form class="apilado angosto" method="post" action="/contabilidad/comprobantes/{{ a.id }}/reversar">{{ oculto(csrf) }}<label>Motivo<input name="motivo" maxlength="200" required></label><button class="peligro">Reversar comprobante</button></form></details>{% endif %}</section>
+{% endblock %}

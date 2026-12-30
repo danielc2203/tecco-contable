@@ -4,6 +4,7 @@ import csv
 import hashlib
 import re
 import unicodedata
+import uuid
 import zipfile
 from collections import Counter
 from dataclasses import dataclass, field
@@ -17,6 +18,7 @@ from openpyxl.utils.exceptions import InvalidFileException
 from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
+from app import caja
 from app import servicios as s
 from app.dinero import CENTAVO, MAXIMO
 from app.models import (
@@ -26,7 +28,9 @@ from app.models import (
     Estado,
     Extracto,
     MovimientoBanco,
+    MovimientoCaja,
     Pago,
+    TipoCaja,
     TipoConcepto,
 )
 
@@ -249,9 +253,7 @@ def importar(ctx: s.Contexto, banco_id: int, nombre: str, contenido: bytes) -> s
 def pendientes(ctx: s.Contexto) -> list[MovimientoBanco]:
     return list(
         ctx.db.scalars(
-            ctx.listar(
-                MovimientoBanco, MovimientoBanco.pago_id.is_(None), MovimientoBanco.motivo == ""
-            )
+            ctx.listar(MovimientoBanco, *MovimientoBanco.abiertos())
             .options(selectinload(MovimientoBanco.banco))
             .order_by(MovimientoBanco.fecha.desc(), MovimientoBanco.id.desc())
         )
@@ -284,16 +286,54 @@ def _coincide(movimiento: MovimientoBanco, pago: Pago) -> bool:
     )
 
 
+def _caja_libre(ctx: s.Contexto) -> list[MovimientoCaja]:
+    """Entradas, salidas y traslados vigentes. Los que ya respaldan una línea se descartan luego."""
+    reversados = select(MovimientoCaja.reversa_de).where(
+        MovimientoCaja.empresa_id == ctx.empresa.id, MovimientoCaja.reversa_de.is_not(None)
+    )
+    return caja.listar(
+        ctx, MovimientoCaja.reversa_de.is_(None), MovimientoCaja.id.not_in(reversados)
+    )
+
+
+def _usados_de_caja(ctx: s.Contexto) -> set[tuple[int, int]]:
+    return set(
+        tuple(x)
+        for x in ctx.db.execute(
+            select(MovimientoBanco.caja_id, MovimientoBanco.banco_id).where(
+                MovimientoBanco.empresa_id == ctx.empresa.id, MovimientoBanco.caja_id.is_not(None)
+            )
+        )
+    )
+
+
+def _coincide_caja(m: MovimientoBanco, c: MovimientoCaja, usados: set[tuple[int, int]]) -> bool:
+    return (
+        (c.id, m.banco_id) not in usados
+        and caja.efecto(c, m.banco_id) == m.valor
+        and abs(c.fecha - m.fecha) <= timedelta(days=DIAS_DE_DIFERENCIA)
+    )
+
+
 def _conciliar_solos(ctx: s.Contexto) -> int:
-    """Une movimiento y pago cuando cada uno es la única opción del otro."""
+    """Une movimiento y registro cuando cada uno es la única opción del otro."""
     movimientos, pagos = pendientes(ctx), _pagos_libres(ctx)
-    por_movimiento = {m.id: [p for p in pagos if _coincide(m, p)] for m in movimientos}
-    veces = Counter(p.id for lista in por_movimiento.values() for p in lista)
+    cajas, usados = _caja_libre(ctx), _usados_de_caja(ctx)
+    por_movimiento = {
+        m.id: [("pago", p.id) for p in pagos if _coincide(m, p)]
+        + [(f"caja-{m.banco_id}", c.id) for c in cajas if _coincide_caja(m, c, usados)]
+        for m in movimientos
+    }
+    veces = Counter(x for lista in por_movimiento.values() for x in lista)
     unidos = 0
     for m in movimientos:
         opciones = por_movimiento[m.id]
-        if len(opciones) == 1 and veces[opciones[0].id] == 1:
-            m.pago_id = opciones[0].id
+        if len(opciones) == 1 and veces[opciones[0]] == 1:
+            clase, id_ = opciones[0]
+            if clase == "pago":
+                m.pago_id = id_
+            else:
+                m.caja_id = id_
             unidos += 1
     ctx.db.flush()
     return unidos
@@ -306,21 +346,30 @@ class Propuesta:
     documentos: list[Documento] = field(default_factory=list)
     # Para un abono: documentos con saldo mayor que el movimiento.
     otros: list[Documento] = field(default_factory=list)
-    # Con el que se cerró la última vez un movimiento con la misma descripción.
+    cajas: list[MovimientoCaja] = field(default_factory=list)
+    # Con lo que se cerró la última vez un movimiento con la misma descripción.
     motivo: str = ""
+    cuenta: str = ""
 
 
 def propuestas(ctx: s.Contexto, limite: int = 100) -> list[Propuesta]:
     pagos = _pagos_libres(ctx)
     abiertos = [d for d in s.documentos(ctx, Documento.estado == Estado.APROBADA) if d.saldo > 0]
-    motivos = {
-        _simple(descripcion): motivo
-        for descripcion, motivo in ctx.db.execute(
-            select(MovimientoBanco.descripcion, MovimientoBanco.motivo)
-            .where(MovimientoBanco.empresa_id == ctx.empresa.id, MovimientoBanco.motivo != "")
-            .order_by(MovimientoBanco.id)
+    cajas, usados = _caja_libre(ctx), _usados_de_caja(ctx)
+    motivos = {}
+    for m in ctx.db.scalars(
+        ctx.listar(
+            MovimientoBanco, (MovimientoBanco.motivo != "") | MovimientoBanco.caja_id.is_not(None)
         )
-    }
+        .options(selectinload(MovimientoBanco.caja))
+        .order_by(MovimientoBanco.id)
+    ):
+        if m.caja and len(m.caja.contrapartidas) == 1:
+            cierre = (m.caja.descripcion, m.caja.contrapartidas[0]["cuenta"])
+        else:
+            cierre = (m.motivo, "")
+        if cierre[0]:
+            motivos[_simple(m.descripcion)] = cierre
     salida = []
     for m in pendientes(ctx)[:limite]:
         clase = Clase.POR_COBRAR if m.valor > 0 else Clase.POR_PAGAR
@@ -340,7 +389,9 @@ def propuestas(ctx: s.Contexto, limite: int = 100) -> list[Propuesta]:
                 pagos=[p for p in pagos if _coincide(m, p)],
                 documentos=[d for d in lado if d.saldo == abs(m.valor)][:3],
                 otros=[d for d in lado if d.saldo > abs(m.valor)],
-                motivo=motivos.get(_simple(m.descripcion), ""),
+                cajas=[c for c in cajas if _coincide_caja(m, c, usados)],
+                motivo=motivos.get(_simple(m.descripcion), ("", ""))[0],
+                cuenta=motivos.get(_simple(m.descripcion), ("", ""))[1],
             )
         )
     return salida
@@ -349,7 +400,7 @@ def propuestas(ctx: s.Contexto, limite: int = 100) -> list[Propuesta]:
 def _abierto(ctx: s.Contexto, movimiento_id: int) -> MovimientoBanco:
     ctx.exigir("pagar")
     movimiento = ctx.obtener(MovimientoBanco, movimiento_id, bloquear=True)
-    if movimiento.pago_id or movimiento.motivo:
+    if movimiento.conciliado:
         raise s.ErrorNegocio("Ese movimiento ya está conciliado")
     return movimiento
 
@@ -382,24 +433,44 @@ def pagar(ctx: s.Contexto, movimiento_id: int, documento_id: int, ficha) -> Pago
     )
 
 
-def explicar(ctx: s.Contexto, movimiento_id: int, motivo: str) -> None:
+def unir_caja(ctx: s.Contexto, movimiento_id: int, caja_id: int) -> None:
     movimiento = _abierto(ctx, movimiento_id)
-    movimiento.motivo = s._texto(motivo, "el motivo", 300)
-    ctx.auditar(
-        "explicar", "movimiento", movimiento.id, motivo=movimiento.motivo, valor=movimiento.valor
-    )
+    elegido = next((c for c in _caja_libre(ctx) if c.id == caja_id), None)
+    if elegido is None or not _coincide_caja(movimiento, elegido, _usados_de_caja(ctx)):
+        raise s.ErrorNegocio("Ese registro ya no corresponde al movimiento")
+    movimiento.caja_id = elegido.id
+    ctx.auditar("conciliar", "movimiento", movimiento.id, caja=elegido.id, valor=movimiento.valor)
     ctx.db.commit()
 
 
+def explicar(ctx: s.Contexto, movimiento_id: int, motivo: str, cuenta: str = "") -> None:
+    """Cierra lo que no es de un documento. Con la cuenta contable queda en los libros."""
+    movimiento = _abierto(ctx, movimiento_id)
+    motivo = s._texto(motivo, "el motivo", 300)
+    if cuenta.strip():
+        registro = caja.registrar(
+            ctx, ficha=uuid.uuid4(), fecha=movimiento.fecha, banco_id=movimiento.banco_id,
+            tipo=TipoCaja.ENTRADA if movimiento.valor > 0 else TipoCaja.SALIDA,
+            valor=abs(movimiento.valor), descripcion=motivo, cuenta=cuenta,
+            referencia=movimiento.referencia, confirmar=False,
+        )  # fmt: skip
+        movimiento.caja_id = registro.id
+    else:
+        movimiento.motivo = motivo
+    ctx.auditar("explicar", "movimiento", movimiento.id, motivo=motivo, valor=movimiento.valor)
+    ctx.db.commit()
+    s.contabilizar(ctx)
+
+
 def deshacer(ctx: s.Contexto, movimiento_id: int) -> None:
-    """Vuelve a dejar pendiente el movimiento. El pago registrado no se toca."""
+    """Vuelve a dejar pendiente el movimiento. El pago o registro de caja no se toca."""
     ctx.exigir("pagar")
     movimiento = ctx.obtener(MovimientoBanco, movimiento_id, bloquear=True)
     ctx.auditar(
         "deshacer_conciliacion", "movimiento", movimiento.id,
-        pago=movimiento.pago_id or "", motivo=movimiento.motivo,
+        pago=movimiento.pago_id or "", caja=movimiento.caja_id or "", motivo=movimiento.motivo,
     )  # fmt: skip
-    movimiento.pago_id, movimiento.motivo = None, ""
+    movimiento.pago_id, movimiento.caja_id, movimiento.motivo = None, None, ""
     ctx.db.commit()
 
 
@@ -410,7 +481,7 @@ def borrar_extracto(ctx: s.Contexto, extracto_id: int) -> None:
     movimientos = ctx.db.scalars(
         ctx.listar(MovimientoBanco, MovimientoBanco.extracto_id == extracto.id).with_for_update()
     ).all()
-    if any(m.pago_id or m.motivo for m in movimientos):
+    if any(m.conciliado for m in movimientos):
         raise s.ErrorNegocio("Primero deshaz las conciliaciones de ese extracto")
     ctx.auditar(
         "borrar_extracto", "extracto", extracto.id, nombre=extracto.nombre, lineas=len(movimientos)
@@ -447,13 +518,19 @@ def saldos(ctx: s.Contexto) -> list[SaldoBanco]:
             .group_by(MovimientoBanco.banco_id)
         ).all()
     )
+    de_caja: dict[int, Decimal] = {}
+    for m in caja.listar(ctx):
+        for id_ in (m.banco_id, m.destino_id):
+            if id_:
+                de_caja[id_] = de_caja.get(id_, Decimal(0)) + caja.efecto(m, id_)
     return [
         SaldoBanco(
             b,
             b.saldo_inicial
             + pagos.get((b.id, Clase.POR_COBRAR), Decimal(0))
             - pagos.get((b.id, Clase.POR_PAGAR), Decimal(0))
-            + explicados.get(b.id, Decimal(0)),
+            + explicados.get(b.id, Decimal(0))
+            + de_caja.get(b.id, Decimal(0)),
         )
         for b in ctx.db.scalars(
             ctx.listar(Concepto, Concepto.tipo == TipoConcepto.BANCO).order_by(Concepto.nombre)

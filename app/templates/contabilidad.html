@@ -1,0 +1,24 @@
+{% extends 'base.html' %}{% from 'macros.html' import oculto, libros, lista_cuentas %}
+{% block titulo %}Contabilidad{% endblock %}
+{% block contenido %}
+{% set lleva = puede(ctx.rol, 'contabilizar') %}
+<div class="titulo"><h1>Contabilidad</h1>{% if lleva and hay_plan %}<a class="boton" href="/contabilidad/comprobantes/nuevo">Nuevo comprobante</a>{% endif %}</div>
+{{ libros('/contabilidad') }}
+{% if not hay_plan %}<p class="tarjeta">Primero hace falta el <a href="/cuentas">plan de cuentas</a>. Después, cada documento, pago y movimiento se contabiliza solo.</p>{% else %}
+<section class="tarjeta"><h2>Sin contabilizar</h2>
+{% if pendientes %}<p>{{ pendientes|length }} registros todavía no están en los libros.</p><div class="tabla"><table><thead><tr><th>Registro</th><th>Qué falta</th></tr></thead><tbody>
+{% for p in pendientes[:50] %}<tr><td><a href="{{ p.enlace }}">{{ p.que }}</a></td><td>{{ p.razon }}</td></tr>{% endfor %}</tbody></table></div>{% if pendientes|length > 50 %}<p class="pista">Se muestran los primeros 50.</p>{% endif %}
+{% if lleva %}<form class="acciones" method="post" action="/contabilidad/contabilizar">{{ oculto(csrf) }}<button>Contabilizar ahora</button></form>{% endif %}
+{% else %}<p>Todos los documentos, pagos y movimientos están en los libros.</p>{% endif %}</section>
+{% if bancos %}<section class="tarjeta"><h2>Bancos contra libros</h2><div class="tabla"><table><thead><tr><th>Cuenta</th><th class="num">Control de banco</th><th class="num">En libros</th><th class="num">Diferencia</th></tr></thead><tbody>
+{% for nombre, control, contable in bancos %}<tr><td>{{ nombre }}</td><td class="num">{{ control|pesos }}</td>{% if contable is none %}<td colspan="2">Falta su cuenta contable en <a href="/parametros">Conceptos y retenciones</a></td>{% else %}<td class="num">{{ contable|pesos }}</td><td class="num">{% if control != contable %}<span class="estado vencida">{{ (control - contable)|pesos }}</span>{% else %}{{ 0|pesos }}{% endif %}</td>{% endif %}</tr>{% endfor %}</tbody></table></div>
+<p class="pista">Una diferencia igual al saldo inicial del banco se corrige con el comprobante de apertura.</p></section>{% endif %}
+<section class="tarjeta"><h2>Cierres</h2><p>{% if ctx.empresa.cerrado_hasta %}Cerrado hasta el <strong>{{ ctx.empresa.cerrado_hasta }}</strong>. Lo que llegue de antes entra al día siguiente.{% else %}Ningún periodo está cerrado.{% endif %}</p>
+{% if lleva %}<div class="apilado"><details><summary>Cerrar un periodo</summary><form class="filtros" method="post" action="/contabilidad/cerrar">{{ oculto(csrf) }}<label>Cerrar hasta<input type="date" name="fecha" value="{{ fin_mes }}" max="{{ hoy() }}" required></label><button>Cerrar periodo</button></form></details>
+<details><summary>Cierre anual</summary><p class="suave">Lleva los ingresos, gastos y costos del año a la utilidad o pérdida. No se puede reabrir: haz antes los ajustes y la provisión de impuestos.</p><form class="filtros" method="post" action="/contabilidad/cerrar-ano">{{ oculto(csrf) }}<label>Año<input name="ano" value="{{ ano }}" inputmode="numeric" maxlength="4" required></label><button>Cerrar el año</button></form></details>
+{% if ctx.empresa.cerrado_hasta and puede(ctx.rol, 'administrar') %}<details><summary>Reabrir</summary><form class="filtros" method="post" action="/contabilidad/reabrir">{{ oculto(csrf) }}<label>Abrir desde<input type="date" name="fecha" value="{{ ctx.empresa.cerrado_hasta }}" required></label><label>Motivo<input name="motivo" maxlength="300" required></label><button class="peligro">Reabrir</button></form></details>{% endif %}</div>{% endif %}</section>
+<section class="tarjeta"><h2>Cuentas de uso fijo</h2><p class="suave">Las demás cuentas salen de cada concepto, banco y tarifa de retención.{% if propuestas and lleva %} Las marcadas como propuesta son las usuales: revísalas y guarda.{% endif %}</p>
+{% if puede(ctx.rol, 'parametrizar') %}<form method="post" action="/contabilidad/ajustes">{{ oculto(csrf) }}<div class="campos">{% for p, (nombre, usual) in papeles.items() %}<label>{{ nombre }}{% if p in propuestas %} <span class="pista">Propuesta</span>{% endif %}<input type="hidden" name="papel" value="{{ p }}"><input name="cuenta" value="{{ definidos.get(p) or propuestas.get(p, '') }}" list="cuentas" inputmode="numeric" maxlength="10"></label>{% endfor %}</div><div class="acciones"><button>Guardar cuentas</button></div></form>
+{% else %}<div class="tabla"><table><tbody>{% for p, (nombre, usual) in papeles.items() %}<tr><td>{{ nombre }}</td><td>{{ definidos.get(p, 'Sin definir') }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}</section>
+{{ lista_cuentas(cuentas) }}{% endif %}
+{% endblock %}

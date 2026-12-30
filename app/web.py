@@ -820,6 +820,7 @@ def guardar_tarifa(
     porcentaje: Annotated[str, Form()] = "",
     base_minima: Annotated[str, Form()] = "0",
     cuenta: Annotated[str, Form()] = "",
+    cuenta_a_favor: Annotated[str, Form()] = "",
     desde: Annotated[str, Form()] = "",
 ):
     try:
@@ -830,6 +831,7 @@ def guardar_tarifa(
             porcentaje=leer_porcentaje(porcentaje),
             base_minima=leer_valor(base_minima or "0"),
             cuenta=cuenta,
+            cuenta_a_favor=cuenta_a_favor,
             desde=_fecha(desde, "la fecha de inicio"),
         )
     except (s.ErrorNegocio, ValueError) as e:

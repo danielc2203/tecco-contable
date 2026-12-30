@@ -14,12 +14,12 @@
 </section>{% endfor %}
 <section class="tarjeta apilado"><h2>Tarifas de retención</h2>
   {% if tarifas %}<div class="tabla"><table><thead><tr><th>Nombre</th><th class="num">Tarifa</th><th>Sobre</th><th class="num">Base mínima</th><th>Cuenta</th><th>Vigencia</th></tr></thead><tbody>
-  {% for t in tarifas %}<tr><td>{{ t.nombre }}</td><td class="num">{{ t.porcentaje|porcentaje }}</td><td>{{ 'IVA' if t.base.value == 'iva' else 'Subtotal' }}</td><td class="num">{{ t.base_minima|pesos }}</td><td>{{ t.cuenta or 'Sin definir' }}</td><td>{{ t.desde }}{{ ' a ' + t.hasta|string if t.hasta else ' en adelante' }}</td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="suave">Sin tarifas.</p>{% endif %}
+  {% for t in tarifas %}<tr><td>{{ t.nombre }}</td><td class="num">{{ t.porcentaje|porcentaje }}</td><td>{{ 'IVA' if t.base.value == 'iva' else 'Subtotal' }}</td><td class="num">{{ t.base_minima|pesos }}</td><td>{{ t.cuenta or 'Sin definir' }}{% if t.cuenta_a_favor %}<br><span class="suave pequeno">A favor: {{ t.cuenta_a_favor }}</span>{% endif %}</td><td>{{ t.desde }}{{ ' a ' + t.hasta|string if t.hasta else ' en adelante' }}</td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="suave">Sin tarifas.</p>{% endif %}
   {% if edita %}<details><summary>Agregar tarifa o cambiar una vigente</summary><form method="post" action="/parametros/tarifas">{{ oculto(csrf) }}
     <p class="pista">Para cambiar una tarifa, escribe el mismo nombre con la fecha nueva. La anterior se cierra el día antes.</p>
     <div class="campos"><label>Nombre<input name="nombre" maxlength="120" required></label><label>Porcentaje<input name="porcentaje" inputmode="decimal" required></label>
     <label>Se calcula sobre<select name="base">{% for b in bases %}<option value="{{ b.value }}">{{ 'IVA' if b.value == 'iva' else 'Subtotal' }}</option>{% endfor %}</select></label><label>Base mínima en pesos<input name="base_minima" value="0" inputmode="decimal"></label>
-    <label>Cuenta contable<input name="cuenta" list="cuentas" inputmode="numeric"></label><label>Vigente desde<input type="date" name="desde" required></label></div><div class="acciones"><button>Guardar tarifa</button></div></form></details>{% endif %}
+    <label>Cuenta cuando la practicamos<input name="cuenta" list="cuentas" inputmode="numeric"></label><label>Cuenta cuando nos la practican <span class="pista">Opcional</span><input name="cuenta_a_favor" list="cuentas" inputmode="numeric"></label><label>Vigente desde<input type="date" name="desde" required></label></div><div class="acciones"><button>Guardar tarifa</button></div></form></details>{% endif %}
 </section>
 <datalist id="cuentas">{% for c in cuentas %}<option value="{{ c.codigo }}">{{ c.nombre }}</option>{% endfor %}</datalist>
 {% endblock %}

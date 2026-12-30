@@ -1,0 +1,12 @@
+{% extends 'base.html' %}{% from 'macros.html' import libros, periodo, lista_cuentas, saldo %}
+{% block titulo %}Mayor y auxiliares{% endblock %}
+{% block contenido %}
+<div class="titulo"><h1>Contabilidad</h1></div>
+{{ libros('/contabilidad/auxiliar', desde, hasta) }}
+<section class="tarjeta"><form class="filtros" method="get"><label>Cuenta o grupo<input name="cuenta" value="{{ cuenta }}" list="cuentas" inputmode="numeric" maxlength="10" required></label>{{ periodo(desde, hasta) }}<label>Tercero<select name="tercero"><option value="">Todos</option>{% for t in terceros %}<option value="{{ t.id }}" {% if t.id|string == tercero %}selected{% endif %}>{{ t.nombre }}</option>{% endfor %}</select></label><button class="secundario">Ver movimientos</button></form>
+{% if cuenta %}<h2>{{ cuenta }} {{ nombres.get(cuenta, '') }}</h2><div class="tabla"><table><thead><tr><th>Fecha</th><th>Comprobante</th><th>Tercero</th><th class="num">Débito</th><th class="num">Crédito</th><th class="num">Saldo</th></tr></thead><tbody>
+<tr><td colspan="5">Saldo anterior</td><td class="num">{{ saldo(inicial) }}</td></tr>
+{% for x in filas %}{% set p = x.partida %}<tr><td>{{ p.asiento.fecha }}</td><td><a href="/contabilidad/comprobantes/{{ p.asiento_id }}">{{ p.asiento.numero }}</a> {{ p.asiento.descripcion }}{% if p.cuenta != cuenta %}<br><span class="suave pequeno">{{ p.cuenta }} {{ nombres.get(p.cuenta, '') }}</span>{% endif %}</td><td>{{ p.tercero.nombre if p.tercero }}</td><td class="num">{{ p.debito|pesos if p.debito }}</td><td class="num">{{ p.credito|pesos if p.credito }}</td><td class="num">{{ saldo(x.saldo) }}</td></tr>{% endfor %}</tbody></table></div>
+{% if not filas %}<p class="suave">Sin movimientos en este periodo.</p>{% endif %}{% else %}<p class="suave">Escribe una cuenta para ver sus movimientos. Con un código corto, como 23, salen todas las que empiezan así.</p>{% endif %}</section>
+{{ lista_cuentas(cuentas) }}
+{% endblock %}

@@ -6,9 +6,29 @@ from decimal import Decimal
 import pytest
 from fastapi.routing import APIRoute
 
-from app import banco, contratos, facturas, programados, web, web_automatizacion, web_emision
+from app import (
+    banco,
+    caja,
+    contabilidad,
+    contratos,
+    facturas,
+    plan,
+    programados,
+    web,
+    web_automatizacion,
+    web_contabilidad,
+    web_emision,
+)
 from app import servicios as s
-from app.models import Documento, Extracto, FacturaElectronica, MovimientoBanco, Rol, TipoDocumento
+from app.models import (
+    Documento,
+    Extracto,
+    FacturaElectronica,
+    MovimientoBanco,
+    Rol,
+    TipoCaja,
+    TipoDocumento,
+)
 from tests.conftest import CLAVE, Navegador, nueva_empresa
 from tests.test_automatizacion import contrato, csv_banco, programar, xml_factura
 from tests.test_emision import facturar, preparar
@@ -16,7 +36,8 @@ from tests.test_reglas import Mundo
 
 RUTAS = [
     (metodo, r.path)
-    for r in web.router.routes + web_automatizacion.router.routes + web_emision.router.routes
+    for modulo in (web, web_automatizacion, web_emision, web_contabilidad)
+    for r in modulo.router.routes
     if isinstance(r, APIRoute)
     for metodo in r.methods
 ]
@@ -48,6 +69,18 @@ def datos(m):
     d = m.radicar()
     preparar(m)
     facturar(m)
+    plan.cargar_basico(m.ctx)
+    caja.registrar(
+        m.ctx, ficha=uuid.uuid4(), tipo=TipoCaja.ENTRADA, fecha=s.hoy(), banco_id=m.banco.id,
+        valor=Decimal(9), descripcion="Aporte secreto", cuenta="310515",
+    )  # fmt: skip
+    contabilidad.registrar_manual(
+        m.ctx, ficha=uuid.uuid4(), fecha=s.hoy(), descripcion="Ajuste secreto",
+        renglones=[
+            contabilidad.Renglon("519595", None, Decimal(7), Decimal(0)),
+            contabilidad.Renglon("110505", None, Decimal(0), Decimal(7)),
+        ],
+    )  # fmt: skip
     return {"contrato": c, "programado": p, "documento": d}
 
 
@@ -78,13 +111,23 @@ def test_cada_rol_solo_hace_lo_suyo(m, datos):
             "/banco/movimientos/1/deshacer", "/banco/extractos/1/borrar", "/documentos/1/recibo",
             "/emision/nueva", "/emision/1/firmar", "/emision/1/enviar", "/emision/1/registrar",
             "/emision/1/anular", "/emision/software", "/emision/preparar-pruebas",
+            "/movimientos", "/movimientos/1/reversar", "/contabilidad/reabrir",
+            "/banco/movimientos/1/unir-caja",
         ],
         Rol.APROBADOR: [
+            "/movimientos", "/movimientos/1/reversar", "/contabilidad/reabrir", "/cuentas/basico",
+            "/contabilidad/contabilizar", "/contabilidad/ajustes", "/contabilidad/cerrar",
+            "/contabilidad/cerrar-ano", "/contabilidad/comprobantes",
+            "/contabilidad/comprobantes/1/reversar",
             "/facturas/1/descartar", "/banco/movimientos/1/explicar", "/contratos", "/programados",
             "/reserva/movimientos", "/calendario", "/calendario/1", "/calendario/1/borrar",
             "/emision/nueva", "/emision/1/registrar", "/emision/ajustes", "/emision/numeraciones",
         ],
         Rol.OPERADOR: [
+            "/movimientos/1/reversar", "/contabilidad/reabrir", "/cuentas/basico",
+            "/contabilidad/contabilizar", "/contabilidad/ajustes", "/contabilidad/cerrar",
+            "/contabilidad/cerrar-ano", "/contabilidad/comprobantes",
+            "/contabilidad/comprobantes/1/reversar",
             "/reserva/porcentaje", "/reserva/movimientos", "/calendario", "/calendario/1/borrar",
             "/documentos/1/aprobar", "/equipo/1", "/aprobaciones", "/emision/ajustes",
             "/emision/software", "/emision/numeraciones", "/emision/preparar-pruebas",
@@ -98,6 +141,7 @@ def test_cada_rol_solo_hace_lo_suyo(m, datos):
         "concepto_id": m.gasto.id, "descripcion": "x", "subtotal": "5", "dia": "1", "nombre": "x",
         "vence": s.hoy(), "fecha": s.hoy(), "rol": "administrador", "cantidad": "1",
         "ficha": str(uuid.uuid4()), "primero": "1", "ultimo": "2",
+        "ano": "2025", "caja_id": "1",
     }  # fmt: skip
     for rol, rutas in prohibidas.items():
         correo = f"{rol.value}@ejemplo.co"
@@ -127,12 +171,21 @@ def test_otra_empresa_no_ve_ni_toca_nada(m, datos, db):
     campos = {
         "motivo": "x", "ficha": str(uuid.uuid4()), "documento_id": "1", "pago_id": "1",
         "cumplida": "true", "fecha": str(s.hoy()), "numero": "1", "rol": "contador",
+        "caja_id": "1",
     }  # fmt: skip
     for metodo, ruta in RUTAS:
         if "{" not in ruta:
             if metodo == "GET" and ruta not in PROPIAS:
                 texto = nav.ver(ruta).text
-                for secreto in ("Proveedor SAS", "C-1", "Bodega 7", "FV-1", "Renta", "SETP990"):
+                for secreto in (
+                    "Proveedor SAS",
+                    "C-1",
+                    "Bodega 7",
+                    "FV-1",
+                    "Renta",
+                    "SETP990",
+                    "secreto",
+                ):
                     assert secreto not in texto, (ruta, secreto)
             continue
         if metodo == "GET":
@@ -207,7 +260,12 @@ def test_entradas_absurdas_no_dan_error_del_servidor(nav, datos):
     nav.ingresar()
     for ruta in ("/facturas/99999999999999999999/xml", "/contratos/99999999999999999999",
                  "/contratos?editar=99999999999", "/informes?desde=x&hasta=y", "/informes?desde=9",
-                 "/facturas/1/html", "/contratos/-1", "/documentos?q=%00"):  # fmt: skip
+                 "/facturas/1/html", "/contabilidad/diario?desde=9",
+                 "/contabilidad/auxiliar?cuenta=%00",
+                 "/contabilidad/auxiliar?cuenta=1&tercero=x", "/movimientos?desde=x",
+                 "/contabilidad/balance?nivel=x", "/contabilidad/excel?desde=x",
+                 "/contabilidad/comprobantes/99999999999999999999", "/contratos/-1",
+                 "/documentos?q=%00"):  # fmt: skip
         assert nav.ver(ruta).status_code in (200, 404, 422), ruta
     basura = {k: "\x00'\"><x" for k in (
         "banco_id", "tercero_id", "concepto_id", "valor", "subtotal", "iva", "dia", "plazo",
@@ -215,7 +273,8 @@ def test_entradas_absurdas_no_dan_error_del_servidor(nav, datos):
         "tipo", "accion", "ficha", "documento_id", "pago_id", "descripcion", "factura_id",
         "contrato_id", "id", "correo", "clave", "referencia", "fecha", "cantidad", "precio",
         "unidad", "codigo", "tarifas", "medio_pago", "municipio", "primero", "ultimo",
-        "software_id", "pin",
+        "software_id", "pin", "cuenta", "papel", "debito", "credito", "tercero", "detalle", "ano",
+        "destino_id", "caja_id",
     )}  # fmt: skip
     for metodo, ruta in RUTAS:
         if metodo == "POST" and ruta not in PROPIAS:

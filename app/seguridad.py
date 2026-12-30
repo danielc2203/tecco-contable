@@ -21,6 +21,8 @@ PERMISOS: dict[str, set[Rol]] = {
     "aprobar": {Rol.ADMINISTRADOR, Rol.APROBADOR},
     "pagar": {Rol.ADMINISTRADOR, Rol.OPERADOR},
     "parametrizar": {Rol.ADMINISTRADOR, Rol.CONTADOR},
+    "libros": {Rol.ADMINISTRADOR, Rol.CONTADOR, Rol.APROBADOR},
+    "contabilizar": {Rol.ADMINISTRADOR, Rol.CONTADOR},
     "exportar": {Rol.ADMINISTRADOR, Rol.CONTADOR},
     "administrar": {Rol.ADMINISTRADOR},
 }

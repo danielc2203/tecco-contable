@@ -92,6 +92,9 @@ class Empresa(Base):
     nit: Mapped[str] = mapped_column(String(20), unique=True)
     aprobaciones_requeridas: Mapped[int] = mapped_column(default=1)
     ultimo_radicado: Mapped[int] = mapped_column(default=0)
+    ultimo_asiento: Mapped[int] = mapped_column(default=0, server_default="0")
+    # Lo contabilizado hasta este día ya no cambia. Lo que llegue tarde entra en el siguiente.
+    cerrado_hasta: Mapped[date | None]
     # Parte de cada venta cobrada que se aparta. Sin definir, no se aparta nada.
     reserva_porcentaje: Mapped[Decimal | None] = mapped_column(Numeric(7, 4))
 
@@ -212,6 +215,8 @@ class TarifaRetencion(Base):
     porcentaje: Mapped[Decimal] = mapped_column(Numeric(7, 4))
     base_minima: Mapped[Decimal] = mapped_column(Dinero, default=Decimal(0))
     cuenta: Mapped[str] = mapped_column(String(20), default="")
+    # Cuando el cliente nos la practica es un anticipo a favor, no una deuda.
+    cuenta_a_favor: Mapped[str] = mapped_column(String(20), default="", server_default="")
     desde: Mapped[date]
     hasta: Mapped[date | None]
 
@@ -375,6 +380,7 @@ class Retencion(Base):
     tarifa_id: Mapped[int]
     nombre: Mapped[str] = mapped_column(String(120))
     cuenta: Mapped[str] = mapped_column(String(20))
+    cuenta_a_favor: Mapped[str] = mapped_column(String(20), default="", server_default="")
     base: Mapped[Decimal] = mapped_column(Dinero)
     porcentaje: Mapped[Decimal] = mapped_column(Numeric(7, 4))
     valor: Mapped[Decimal] = mapped_column(Dinero)
@@ -562,10 +568,12 @@ class MovimientoBanco(Base):
     valor: Mapped[Decimal] = mapped_column(Dinero)
     huella: Mapped[str] = mapped_column(String(64))
     pago_id: Mapped[int | None] = mapped_column(unique=True)
+    caja_id: Mapped[int | None]
     motivo: Mapped[str] = mapped_column(String(300), default="")
 
     banco: Mapped[Concepto] = relationship(viewonly=True)
     pago: Mapped[Pago | None] = relationship(viewonly=True)
+    caja: Mapped["MovimientoCaja | None"] = relationship(viewonly=True)
 
     __table_args__ = (
         UniqueConstraint("empresa_id", "banco_id", "huella"),
@@ -575,8 +583,24 @@ class MovimientoBanco(Base):
         ForeignKeyConstraint(["empresa_id", "banco_id"], ["conceptos.empresa_id", "conceptos.id"]),
         ForeignKeyConstraint(["empresa_id", "pago_id"], ["pagos.empresa_id", "pagos.id"]),
         CheckConstraint("valor <> 0", name="ck_movimientos_valor"),
-        CheckConstraint("pago_id IS NULL OR motivo = ''", name="ck_movimientos_cierre"),
+        ForeignKeyConstraint(
+            ["empresa_id", "caja_id"], ["movimientos_caja.empresa_id", "movimientos_caja.id"]
+        ),
+        # Un traslado respalda dos líneas: la del banco de donde sale y la del que recibe.
+        UniqueConstraint("caja_id", "banco_id", name="uq_movimientos_caja"),
+        CheckConstraint(
+            "num_nonnulls(pago_id, caja_id, NULLIF(motivo, '')) <= 1", name="ck_movimientos_cierre"
+        ),
     )
+
+    @classmethod
+    def abiertos(cls) -> tuple:
+        """Filtros de lo que falta por conciliar."""
+        return cls.pago_id.is_(None), cls.caja_id.is_(None), cls.motivo == ""
+
+    @property
+    def conciliado(self) -> bool:
+        return bool(self.pago_id or self.caja_id or self.motivo)
 
 
 class MovimientoReserva(Base):
@@ -815,4 +839,148 @@ class Emitido(Base):
             ["empresa_id", "referencia_id"], ["emitidos.empresa_id", "emitidos.id"]
         ),
         CheckConstraint("total = subtotal + iva AND subtotal > 0", name="ck_emitidos_valores"),
+    )
+
+
+# ---------- Contabilidad ----------
+
+
+class TipoCaja(enum.StrEnum):
+    ENTRADA = "entrada"
+    SALIDA = "salida"
+    TRASLADO = "traslado"
+
+
+class MovimientoCaja(Base):
+    """Dinero que entra, sale o pasa de una cuenta a otra sin factura ni cuenta de cobro.
+
+    Igual que un pago, no se edita ni se borra: se reversa.
+    """
+
+    __tablename__ = "movimientos_caja"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    empresa_id: Mapped[int] = mapped_column(ForeignKey("empresas.id"))
+    ficha: Mapped[uuid.UUID]
+    tipo: Mapped[TipoCaja] = mapped_column(enum_texto(TipoCaja))
+    fecha: Mapped[date]
+    banco_id: Mapped[int]
+    destino_id: Mapped[int | None]
+    tercero_id: Mapped[int | None]
+    valor: Mapped[Decimal] = mapped_column(Dinero)
+    # Cuentas contables que explican el dinero: [{"cuenta": "530505", "valor": "4000.00"}].
+    contrapartidas: Mapped[list[dict]] = mapped_column(JSON, default=list)
+    descripcion: Mapped[str] = mapped_column(String(300))
+    referencia: Mapped[str] = mapped_column(String(80), default="")
+    reversa_de: Mapped[int | None] = mapped_column(ForeignKey("movimientos_caja.id"), unique=True)
+    creado_por: Mapped[int] = mapped_column(ForeignKey("usuarios.id"))
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    banco: Mapped[Concepto] = relationship(
+        viewonly=True, primaryjoin="foreign(MovimientoCaja.banco_id) == Concepto.id"
+    )
+    destino: Mapped[Concepto | None] = relationship(
+        viewonly=True, primaryjoin="foreign(MovimientoCaja.destino_id) == Concepto.id"
+    )
+    tercero: Mapped[Tercero | None] = relationship(viewonly=True)
+
+    __table_args__ = (
+        UniqueConstraint("empresa_id", "id"),
+        UniqueConstraint("empresa_id", "ficha"),
+        ForeignKeyConstraint(["empresa_id", "banco_id"], ["conceptos.empresa_id", "conceptos.id"]),
+        ForeignKeyConstraint(
+            ["empresa_id", "destino_id"], ["conceptos.empresa_id", "conceptos.id"]
+        ),
+        ForeignKeyConstraint(["empresa_id", "tercero_id"], ["terceros.empresa_id", "terceros.id"]),
+        CheckConstraint(
+            "(reversa_de IS NULL AND valor > 0) OR (reversa_de IS NOT NULL AND valor < 0)",
+            name="ck_caja_signo",
+        ),
+        CheckConstraint(
+            "(tipo = 'traslado') = (destino_id IS NOT NULL)"
+            " AND destino_id IS DISTINCT FROM banco_id",
+            name="ck_caja_destino",
+        ),
+    )
+
+
+class CuentaDeSistema(Base):
+    """Cuenta que usa el sistema para algo fijo, por ejemplo los clientes o el IVA."""
+
+    __tablename__ = "cuentas_de_sistema"
+
+    empresa_id: Mapped[int] = mapped_column(ForeignKey("empresas.id"), primary_key=True)
+    papel: Mapped[str] = mapped_column(String(40), primary_key=True)
+    cuenta: Mapped[str] = mapped_column(String(10))
+
+    __table_args__ = (
+        ForeignKeyConstraint(["empresa_id", "cuenta"], ["cuentas.empresa_id", "cuentas.codigo"]),
+    )
+
+
+class TipoAsiento(enum.StrEnum):
+    DOCUMENTO = "documento"
+    ANULACION = "anulacion"
+    PAGO = "pago"
+    CAJA = "caja"
+    NOMINA = "nomina"
+    MANUAL = "manual"
+    REVERSO = "reverso"
+    CIERRE = "cierre"
+
+
+class Asiento(Base):
+    """Comprobante de contabilidad. Un disparador exige que cuadre e impide cambiarlo."""
+
+    __tablename__ = "asientos"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    empresa_id: Mapped[int] = mapped_column(ForeignKey("empresas.id"))
+    numero: Mapped[int]
+    tipo: Mapped[TipoAsiento] = mapped_column(enum_texto(TipoAsiento))
+    # Registro que lo produjo. En un reverso, el asiento que deshace; en un cierre, el año.
+    origen_id: Mapped[int | None]
+    ficha: Mapped[uuid.UUID | None]
+    fecha: Mapped[date]
+    descripcion: Mapped[str] = mapped_column(String(300))
+    creado_por: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"))
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    partidas: Mapped[list["Partida"]] = relationship(order_by="Partida.id")
+    usuario: Mapped[Usuario | None] = relationship()
+
+    __table_args__ = (
+        UniqueConstraint("empresa_id", "id"),
+        UniqueConstraint("empresa_id", "numero"),
+        UniqueConstraint("empresa_id", "tipo", "origen_id"),
+        UniqueConstraint("empresa_id", "ficha"),
+        CheckConstraint("(tipo = 'manual') = (origen_id IS NULL)", name="ck_asientos_origen"),
+    )
+
+
+class Partida(Base):
+    __tablename__ = "partidas"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    empresa_id: Mapped[int]
+    asiento_id: Mapped[int]
+    cuenta: Mapped[str] = mapped_column(String(10))
+    tercero_id: Mapped[int | None]
+    detalle: Mapped[str] = mapped_column(String(200), default="")
+    debito: Mapped[Decimal] = mapped_column(Dinero, default=Decimal(0))
+    credito: Mapped[Decimal] = mapped_column(Dinero, default=Decimal(0))
+
+    asiento: Mapped[Asiento] = relationship(viewonly=True)
+    tercero: Mapped[Tercero | None] = relationship(viewonly=True)
+
+    __table_args__ = (
+        ForeignKeyConstraint(["empresa_id", "asiento_id"], ["asientos.empresa_id", "asientos.id"]),
+        ForeignKeyConstraint(["empresa_id", "cuenta"], ["cuentas.empresa_id", "cuentas.codigo"]),
+        ForeignKeyConstraint(["empresa_id", "tercero_id"], ["terceros.empresa_id", "terceros.id"]),
+        Index("ix_partidas_cuenta", "empresa_id", "cuenta"),
+        Index("ix_partidas_asiento", "asiento_id"),
+        CheckConstraint(
+            "debito >= 0 AND credito >= 0 AND (debito = 0) <> (credito = 0)",
+            name="ck_partidas_valor",
+        ),
     )

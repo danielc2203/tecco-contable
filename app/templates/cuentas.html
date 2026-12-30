@@ -19,6 +19,9 @@
   <label>Archivo <span class="pista">Excel (.xlsx)</span><input type="file" name="archivo" accept=".xlsx" required></label>
   <label class="opcion"><input type="checkbox" name="es_modelo" value="true">El Excel es de otra empresa y ya quité sus bancos, terceros y nombres</label>
   <div class="acciones"><button>Cargar cuentas</button></div></form>
+<form class="tarjeta" method="post" action="/cuentas/basico">{{ oculto(csrf) }}<h2>Cargar el plan básico</h2>
+  <p class="suave">Agrega unas 160 cuentas comunes de una empresa de servicios, con los códigos del Plan Único de Cuentas. Sirve para empezar o probar; el contador las ajusta.</p>
+  <div class="acciones"><button class="secundario">Cargar plan básico</button></div></form>
 <form class="tarjeta" method="post" action="/cuentas">{{ oculto(csrf) }}<h2>Agregar una cuenta</h2>
   <div class="campos"><label>Código <span class="pista">1, 2, 4, 6, 8 o 10 números</span><input name="codigo" value="{{ v.codigo }}" maxlength="10" inputmode="numeric" required></label><label>Nombre<input name="nombre" value="{{ v.nombre }}" maxlength="160" required></label></div>
   <div class="acciones"><button>Agregar</button></div></form>{% endif %}

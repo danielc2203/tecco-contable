@@ -130,3 +130,12 @@ code { font: 14px ui-monospace, monospace; overflow-wrap: anywhere; }
 .renglones input, .renglones select { margin: 0; min-width: 92px; }
 .renglones .amplia { min-width: 240px; }
 .renglones td { padding: 6px 4px; border: 0; }
+.pestanas { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-bottom: 18px; border-bottom: 1px solid var(--linea); }
+.pestanas a { padding: 8px 2px; text-decoration: none; color: var(--suave); border-bottom: 3px solid transparent; }
+.pestanas a:hover { color: var(--acento); }
+.pestanas a.actual { color: var(--tinta); font-weight: 600; border-color: var(--naranja); }
+.grupo-fila td { background: var(--fondo); }
+.nivel-1 td, .nivel-2 td { font-weight: 600; }
+.nivel-4 td:first-child { padding-left: 22px; }
+.nivel-6 td:first-child { padding-left: 40px; }
+.nivel-8 td:first-child, .nivel-10 td:first-child { padding-left: 58px; }

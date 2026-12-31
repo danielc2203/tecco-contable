@@ -1,0 +1,12 @@
+{% extends 'base.html' %}{% from 'macros.html' import impuestos %}
+{% block titulo %}Información exógena{% endblock %}
+{% block contenido %}
+<div class="titulo"><h1>Impuestos</h1></div>
+{{ impuestos('exogena') }}
+<form class="tarjeta filtros" method="get"><label>Año que se informa<select name="ano">{% for a in anos %}<option {% if a == ano %}selected{% endif %}>{{ a }}</option>{% endfor %}</select></label><button class="secundario">Ver</button><button class="secundario" name="excel" value="si">Descargar en Excel</button></form>
+<section class="tarjeta"><h2>Formatos de {{ ano }}</h2><p class="suave">Lo contabilizado en el año, por tercero y por concepto. UVT: {{ uvt|pesos }}.</p>
+<div class="tabla"><table><thead><tr><th>Formato</th><th>Qué informa</th><th class="num">Registros</th></tr></thead><tbody>
+{% for f in x.formatos %}<tr><td>{{ f.codigo }}, versión {{ f.version }}</td><td>{{ f.nombre }}</td><td class="num">{{ f.filas|length }}</td></tr>{% endfor %}</tbody></table></div>
+<p class="pista">El Excel trae una hoja por formato y otra con el concepto que se le dio a cada cuenta. Los datos se pasan al prevalidador de la DIAN, que arma los archivos.</p></section>
+<section class="tarjeta"><h2>Por completar</h2><ul>{% for a in x.faltan %}<li>{{ a }}</li>{% endfor %}</ul></section>
+{% endblock %}

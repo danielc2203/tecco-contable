@@ -1,0 +1,10 @@
+{% extends 'base.html' %}{% from 'macros.html' import libros, periodo, saldo %}
+{% block titulo %}Balance de prueba{% endblock %}
+{% block contenido %}
+<div class="titulo"><h1>Contabilidad</h1></div>
+{{ libros('/contabilidad/balance', desde, hasta) }}
+<section class="tarjeta"><form class="filtros" method="get">{{ periodo(desde, hasta) }}<label>Detalle<select name="nivel">{% for n, nombre in [('2', 'Grupos'), ('4', 'Cuentas'), ('6', 'Subcuentas'), ('10', 'Todo')] %}<option value="{{ n }}" {% if n == nivel %}selected{% endif %}>{{ nombre }}</option>{% endfor %}</select></label><button class="secundario">Ver periodo</button><a class="boton secundario" href="/contabilidad/excel?desde={{ desde }}&hasta={{ hasta }}">Descargar libros en Excel</a></form>
+{% if filas %}<div class="tabla"><table><thead><tr><th>Cuenta</th><th class="num">Saldo anterior</th><th class="num">Débitos</th><th class="num">Créditos</th><th class="num">Saldo final</th></tr></thead><tbody>
+{% for x in filas %}<tr class="nivel-{{ x.cuenta|length }}"><td><a href="/contabilidad/auxiliar?cuenta={{ x.cuenta }}&desde={{ desde }}&hasta={{ hasta }}">{{ x.cuenta }}</a> {{ x.nombre }}</td><td class="num">{{ saldo(x.anterior) }}</td><td class="num">{{ x.debitos|pesos }}</td><td class="num">{{ x.creditos|pesos }}</td><td class="num">{{ saldo(x.final) }}</td></tr>{% endfor %}
+<tr class="neto"><td colspan="2">Total</td><td class="num">{{ debitos|pesos }}</td><td class="num">{{ creditos|pesos }}</td><td class="num">{{ saldo(diferencia) }}</td></tr></tbody></table></div>{% else %}<p class="suave">No hay comprobantes hasta esa fecha.</p>{% endif %}</section>
+{% endblock %}

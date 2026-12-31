@@ -1,0 +1,31 @@
+{% extends 'base.html' %}{% from 'macros.html' import oculto, lista_cuentas %}
+{% block titulo %}Productos y servicios{% endblock %}
+{% block contenido %}
+{% set edita = puede(ctx.rol, 'parametrizar') %}{% set iva = v.tarifa_iva if v else '19' %}
+<div class="titulo"><h1>Productos y servicios</h1></div>
+<p class="nota">Cada producto está atado a su cuenta contable. Al facturar o registrar una compra se escoge el producto y el valor entra solo a esa cuenta. Primero se crea la cuenta en el <a href="/cuentas">plan de cuentas</a> y luego el producto.</p><br>
+{% if edita %}<form class="tarjeta" method="post" action="/productos">{{ oculto(csrf) }}<h2>{{ 'Editar ' + editando.nombre if editando else 'Crear producto o servicio' }}</h2>
+  {% if editando %}<input type="hidden" name="id" value="{{ editando.id }}">{% endif %}
+  <div class="campos">
+    {% if not editando %}<label>Tipo<select name="tipo" required><option value="">Escoge</option>{% for t, n in tipos.items() %}<option value="{{ t }}" {% if t == v.tipo %}selected{% endif %}>{{ n }}</option>{% endfor %}</select></label>{% endif %}
+    <label>Código <span class="pista">Opcional. Sale en la factura</span><input name="codigo" value="{{ v.codigo }}" maxlength="30"></label>
+    <label>Nombre<input name="nombre" value="{{ v.nombre }}" maxlength="120" required></label>
+    <label>Cuenta contable <span class="pista">Auxiliar de 8 números{% if not editando %}, de ingreso o de gasto{% endif %}</span><input name="cuenta" value="{{ v.cuenta }}" list="cuentas" inputmode="numeric" maxlength="10" {% if cuentas %}required{% endif %}></label>
+    {% if not editando or editando.tipo.value == 'ingreso' %}
+    <label>Cuenta de devoluciones <span class="pista">Solo ventas. La usa la nota crédito; sin ella, se resta del ingreso</span><input name="cuenta_devoluciones" value="{{ v.cuenta_devoluciones }}" list="cuentas" inputmode="numeric" maxlength="10"></label>
+    <label>Precio antes de IVA <span class="pista">Solo ventas. Vacío si cambia en cada factura</span><input name="precio" value="{% if v.precio is string %}{{ v.precio }}{% elif v.precio %}{{ (v.precio|pesos)[1:] }}{% endif %}" inputmode="decimal"></label>
+    <label>IVA de venta<select name="tarifa_iva">{% for t, n in tarifas_iva.items() %}<option value="{{ t }}" {% if t == iva %}selected{% endif %}>{{ n }}</option>{% endfor %}</select></label>
+    <label>Unidad<select name="unidad">{% for c, n in unidades.items() %}<option value="{{ c }}" {% if c == v.unidad %}selected{% endif %}>{{ n }}</option>{% endfor %}</select></label>
+    {% endif %}
+    {% if editando %}<label class="opcion"><input type="checkbox" name="activo" value="true" {% if v.activo %}checked{% endif %}>Activo</label>{% else %}<input type="hidden" name="activo" value="true">{% endif %}
+  </div>
+  {% if editando %}<p class="pista">Si cambias la cuenta, lo ya contabilizado se queda en la anterior.</p>{% endif %}
+  <div class="acciones"><button>Guardar</button>{% if editando %}<a class="boton secundario" href="/productos">Cancelar</a>{% endif %}</div></form>{% endif %}
+{% for t, titulo in tipos.items() %}{% set lista = productos|selectattr('tipo', 'equalto', t)|list %}<section class="tarjeta"><h2>{{ titulo }}</h2>
+  {% if lista %}<div class="tabla"><table><thead><tr><th>Código</th><th>Nombre</th><th>{{ 'Cuenta de ingreso' if t == 'ingreso' else 'Cuenta contable' }}</th>{% if t == 'ingreso' %}<th>Cuenta de devoluciones</th><th class="num">Precio</th><th>IVA</th>{% endif %}<th>Estado</th><th></th></tr></thead><tbody>
+  {% for c in lista %}<tr><td>{{ c.codigo }}</td><td>{{ c.nombre }}</td><td>{% if c.cuenta %}<strong>{{ c.cuenta }}</strong><br><span class="suave pequeno">{{ nombres.get(c.cuenta, 'No está en el plan') }}</span>{% else %}<span class="estado vencida">Sin cuenta</span>{% endif %}</td>
+    {% if t == 'ingreso' %}<td>{{ c.cuenta_devoluciones }}</td><td class="num">{% if c.precio %}{{ c.precio|pesos }}{% else %}<span class="suave">En cada factura</span>{% endif %}</td><td>{{ tarifas_iva[c.tarifa_iva] }}</td>{% endif %}
+    <td><span class="estado {{ 'pagada' if c.activo }}">{{ 'Activo' if c.activo else 'Inactivo' }}</span></td><td>{% if edita %}<a href="/productos?editar={{ c.id }}">Editar</a>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+  {% else %}<p class="suave">Todavía no hay ninguno.</p>{% endif %}</section>{% endfor %}
+{{ lista_cuentas(cuentas) }}
+{% endblock %}

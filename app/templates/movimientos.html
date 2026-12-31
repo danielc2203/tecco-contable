@@ -1,0 +1,23 @@
+{% extends 'base.html' %}{% from 'macros.html' import oculto, periodo, lista_cuentas %}
+{% block titulo %}Entradas y salidas{% endblock %}
+{% block contenido %}
+<div class="titulo"><h1>Entradas y salidas</h1></div>
+{% if puede(ctx.rol, 'pagar') %}{% if bancos %}<form class="tarjeta" method="post" action="/movimientos">{{ oculto(csrf) }}<input type="hidden" name="ficha" value="{{ v.ficha }}"><h2>Registrar dinero sin factura ni cuenta de cobro</h2>
+<p class="suave">Aportes de socios, impuestos, gastos del banco, préstamos o traslados. El pago de un documento se registra desde ese documento.</p>
+<div class="campos"><label>Movimiento<select name="tipo" required><option value="">Escoge</option>{% for t, n in [('entrada', 'Entra dinero'), ('salida', 'Sale dinero'), ('traslado', 'Pasa de una cuenta nuestra a otra')] %}<option value="{{ t }}" {% if t == v.tipo %}selected{% endif %}>{{ n }}</option>{% endfor %}</select></label>
+<label>Fecha<input type="date" name="fecha" value="{{ v.fecha }}" max="{{ hoy() }}" required></label>
+<label>Banco o caja<select name="banco_id" required><option value="">Escoge</option>{% for b in bancos %}<option value="{{ b.id }}" {% if b.id|string == v.banco_id or bancos|length == 1 %}selected{% endif %}>{{ b.nombre }}</option>{% endfor %}</select></label>
+<label>Valor<input name="valor" value="{{ v.valor }}" inputmode="decimal" required></label>
+<label>Cuenta contable <span class="pista">Qué explica el dinero. No aplica en traslados</span><input name="cuenta" value="{{ v.cuenta }}" list="cuentas" inputmode="numeric" maxlength="10"></label>
+{% if bancos|length > 1 %}<label>Cuenta que recibe <span class="pista">Solo en traslados</span><select name="destino_id"><option value="">Ninguna</option>{% for b in bancos %}<option value="{{ b.id }}" {% if b.id|string == v.destino_id %}selected{% endif %}>{{ b.nombre }}</option>{% endfor %}</select></label>{% endif %}
+<label>Descripción<input name="descripcion" value="{{ v.descripcion }}" maxlength="300" required></label>
+<label>Tercero <span class="pista">Opcional</span><select name="tercero_id"><option value="">Ninguno</option>{% for t in terceros %}<option value="{{ t.id }}" {% if t.id|string == v.tercero_id %}selected{% endif %}>{{ t.nombre }}</option>{% endfor %}</select></label>
+<label>Referencia <span class="pista">Opcional</span><input name="referencia" value="{{ v.referencia }}" maxlength="80"></label></div>
+<div class="acciones"><button>Registrar</button></div></form>{{ lista_cuentas(cuentas) }}{% else %}<p class="tarjeta">Crea primero la cuenta de banco o caja en <a href="/parametros">Bancos y retenciones</a>.</p>{% endif %}{% endif %}
+<section class="tarjeta"><h2>Registrados</h2><form class="filtros" method="get">{{ periodo(desde, hasta) }}<button class="secundario">Ver periodo</button></form>
+{% if lista %}<div class="tabla"><table><thead><tr><th>Fecha</th><th>Descripción</th><th>Cuentas</th><th class="num">Entra</th><th class="num">Sale</th><th></th></tr></thead><tbody>
+{% for m in lista %}<tr><td class="fecha">{{ m.fecha }}</td><td>{{ m.descripcion }}{% if m.tercero %}<br><span class="suave pequeno">{{ m.tercero.nombre }}</span>{% endif %}</td><td>{{ m.banco.nombre }}{% if m.destino %} a {{ m.destino.nombre }}{% endif %}<br><span class="suave pequeno">{{ m.contrapartidas|map(attribute='cuenta')|unique|join(', ') }} {{ 'En el extracto' if m.id in en_extracto }}</span></td>
+{% if m.tipo.value == 'traslado' %}<td class="num" colspan="2">Traslado {{ m.valor|pesos }}</td>{% else %}<td class="num">{{ m.valor|pesos if m.tipo.value == 'entrada' }}</td><td class="num">{{ m.valor|pesos if m.tipo.value == 'salida' }}</td>{% endif %}
+<td>{% if m.id in reversados %}<span class="estado rechazada">Reversado</span>{% elif not m.reversa_de and puede(ctx.rol, 'administrar') %}<details><summary>Reversar</summary><form class="apilado" method="post" action="/movimientos/{{ m.id }}/reversar">{{ oculto(csrf) }}<label>Motivo<input name="motivo" maxlength="200" required></label><button class="peligro">Reversar</button></form></details>{% endif %}</td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="suave">No hay entradas ni salidas en este periodo.</p>{% endif %}
+<p class="pista">Los pagos de facturas y cuentas de cobro están en cada documento y en el banco.</p></section>
+{% endblock %}

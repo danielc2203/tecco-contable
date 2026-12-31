@@ -1,0 +1,14 @@
+{% set seccion = clase.value %}{% extends 'base.html' %}{% from 'macros.html' import tabla %}
+{% set nombre = 'Por cobrar' if clase.value == 'por_cobrar' else 'Por pagar' %}
+{% block titulo %}{{ 'Por cobrar' if clase.value == 'por_cobrar' else 'Por pagar' }}{% endblock %}
+{% block contenido %}
+<div class="titulo"><h1>{{ nombre }}</h1>{% if puede(ctx.rol, 'registrar') %}<a class="boton" href="/documentos/nuevo?clase={{ clase.value }}">{{ 'Registrar venta' if clase.value == 'por_cobrar' else 'Registrar cuenta por pagar' }}</a>{% endif %}</div>
+<section class="tarjeta">
+  <form class="filtros" method="get"><input type="hidden" name="clase" value="{{ clase.value }}">
+    <label>Buscar<input type="search" name="q" value="{{ q }}" placeholder="Tercero, número o descripción"></label>
+    <label>Estado<select name="situacion">{% for f in filtros %}<option value="{{ f }}" {% if f == situacion %}selected{% endif %}>{{ 'Todos' if not f else 'Por aprobar' if f == 'radicada' else f|capitalize }}</option>{% endfor %}</select></label>
+    <button class="secundario">Filtrar</button>
+  </form>
+  {% if lista %}{{ tabla(lista) }}{% else %}<p class="suave">No hay documentos{{ ' con ese filtro' if q or situacion else '' }}.</p>{% endif %}
+</section>
+{% endblock %}

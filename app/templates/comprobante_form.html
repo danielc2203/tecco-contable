@@ -1,0 +1,14 @@
+{% extends 'base.html' %}{% from 'macros.html' import oculto, lista_cuentas %}
+{% block titulo %}Nuevo comprobante{% endblock %}
+{% block contenido %}
+<div class="titulo"><h1>Nuevo comprobante</h1></div>
+{% if not cuentas %}<p class="tarjeta">Primero hace falta el <a href="/cuentas">plan de cuentas</a>.</p>{% else %}
+<form class="tarjeta" method="post" action="/contabilidad/comprobantes">{{ oculto(csrf) }}<input type="hidden" name="ficha" value="{{ v.ficha }}">
+<p class="suave">Para la apertura, los ajustes, la depreciación y los impuestos. Los documentos, pagos y entradas o salidas de dinero ya se contabilizan solos.</p>
+<div class="campos"><label>Fecha<input type="date" name="fecha" value="{{ v.fecha }}" max="{{ hoy() }}" required></label><label>Descripción<input name="descripcion" value="{{ v.descripcion }}" maxlength="300" required></label></div>
+<div class="tabla aparte"><table class="renglones"><thead><tr><th>Cuenta</th><th>Tercero</th><th>Detalle</th><th>Débito</th><th>Crédito</th></tr></thead><tbody>
+{% for x in renglones %}<tr><td><input name="cuenta" value="{{ x.cuenta }}" list="cuentas" inputmode="numeric" maxlength="10" aria-label="Cuenta"></td><td class="amplia"><select name="tercero" aria-label="Tercero"><option value="">Ninguno</option>{% for t in terceros %}<option value="{{ t.id }}" {% if t.id|string == x.tercero %}selected{% endif %}>{{ t.nombre }}</option>{% endfor %}</select></td><td><input name="detalle" value="{{ x.detalle }}" maxlength="200" aria-label="Detalle"></td><td><input name="debito" value="{{ x.debito }}" inputmode="decimal" aria-label="Débito"></td><td><input name="credito" value="{{ x.credito }}" inputmode="decimal" aria-label="Crédito"></td></tr>{% endfor %}</tbody></table></div>
+<p class="pista">Los débitos y créditos deben sumar lo mismo. Al guardar ya no se puede cambiar: un error se corrige con un reverso.</p>
+<div class="acciones"><button>Guardar comprobante</button><a class="boton secundario" href="/contabilidad">Cancelar</a></div></form>
+{{ lista_cuentas(cuentas) }}{% endif %}
+{% endblock %}

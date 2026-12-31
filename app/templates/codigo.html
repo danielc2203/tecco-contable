@@ -1,0 +1,13 @@
+{% extends 'base.html' %}{% from 'macros.html' import oculto %}
+{% block titulo %}Código de verificación{% endblock %}
+{% block puerta %}
+<form class="apilado" method="post">{{ oculto(csrf) }}
+  <h1>Código de verificación</h1>
+  {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
+  <p>Escribe el código de 6 dígitos que muestra la aplicación de tu celular.</p>
+  <label>Código<input class="codigo" name="codigo" autocomplete="one-time-code" maxlength="20" autocapitalize="none" spellcheck="false" required autofocus></label>
+  <button>Entrar</button>
+  <p class="suave pequeno">¿No tienes el celular? Escribe uno de tus códigos de recuperación.</p>
+  <p class="pequeno"><a href="/ingresar">Volver a iniciar sesión</a></p>
+</form>
+{% endblock %}

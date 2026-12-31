@@ -1,0 +1,18 @@
+{% extends 'base.html' %}{% from 'macros.html' import oculto %}
+{% block titulo %}Contrato de trabajo{% endblock %}
+{% block contenido %}
+<div class="titulo"><h1>{{ 'Contrato de ' + editando.tercero.nombre if editando else 'Nuevo contrato de trabajo' }}</h1></div>
+{% if not terceros %}<p class="tarjeta">Crea primero a la persona, con su cédula, en <a href="/terceros">Terceros</a>.</p>{% else %}
+<form class="tarjeta" method="post" action="/nomina/empleados">{{ oculto(csrf) }}{% if editando %}<input type="hidden" name="id" value="{{ editando.id }}">{% endif %}
+<div class="campos">{% if not editando %}<label>Persona<select name="tercero_id" required><option value="">Escoge</option>{% for t in terceros %}<option value="{{ t.id }}" {% if t.id|string == v.tercero_id %}selected{% endif %}>{{ t.nombre }}</option>{% endfor %}</select></label>{% endif %}
+<label>Cargo<input name="cargo" value="{{ v.cargo }}" maxlength="120" required></label>
+<label>Contrato<select name="tipo_contrato">{% for c, n in contratos.items() %}<option value="{{ c }}" {% if c == v.tipo_contrato %}selected{% endif %}>{{ n }}</option>{% endfor %}</select></label>
+<label>Empieza<input type="date" name="inicio" value="{{ v.inicio }}" required></label>
+<label>Último día <span class="pista">Cuando termine o si es a término fijo</span><input type="date" name="fin" value="{{ v.fin }}"></label>
+<label>Salario mensual <span class="pista">Si lo cambias, aprueba antes las nóminas de los meses con el anterior</span><input name="salario" value="{{ v.salario }}" inputmode="decimal" required></label>
+<label>Clase de riesgo laboral<select name="riesgo">{% for c, t in riesgos.items() %}<option value="{{ c }}" {% if c|string == v.riesgo %}selected{% endif %}>{{ c }}, {{ t|porcentaje }}</option>{% endfor %}</select></label>
+<label>EPS<input name="eps" value="{{ v.eps }}" maxlength="80"></label><label>Fondo de pensión<input name="fondo_pension" value="{{ v.fondo_pension }}" maxlength="80"></label><label>Fondo de cesantías<input name="fondo_cesantias" value="{{ v.fondo_cesantias }}" maxlength="80"></label>
+<fieldset class="ancho">{% for c, n in [('auxilio', 'Tiene derecho al auxilio de transporte si gana hasta dos salarios mínimos'), ('integral', 'Salario integral'), ('pensionado', 'Ya es pensionado: no cotiza a pensión')] %}<label class="opcion"><input type="checkbox" name="{{ c }}" value="true" {% if v[c] %}checked{% endif %}>{{ n }}</label>{% endfor %}</fieldset>
+<details class="ancho" {% if v.dependientes or v.vivienda not in (none, '', '0') or v.prepagada not in (none, '', '0') %}open{% endif %}><summary>Para la retención en la fuente</summary><div class="campos"><label class="opcion ancho"><input type="checkbox" name="dependientes" value="true" {% if v.dependientes %}checked{% endif %}>Tiene dependientes económicos</label><label>Intereses de vivienda al mes<input name="vivienda" value="{{ v.vivienda }}" inputmode="decimal"></label><label>Medicina prepagada al mes<input name="prepagada" value="{{ v.prepagada }}" inputmode="decimal"></label></div></details></div>
+<div class="acciones"><button>Guardar contrato</button><a class="boton secundario" href="/nomina">Cancelar</a></div></form>{% endif %}
+{% endblock %}

@@ -1,0 +1,11 @@
+{% extends 'base.html' %}{% from 'macros.html' import libros, periodo %}
+{% block titulo %}Libro diario{% endblock %}
+{% block contenido %}
+<div class="titulo"><h1>Contabilidad</h1>{% if puede(ctx.rol, 'contabilizar') %}<a class="boton" href="/contabilidad/comprobantes/nuevo">Nuevo comprobante</a>{% endif %}</div>
+{{ libros('/contabilidad/diario', desde, hasta) }}
+<section class="tarjeta"><form class="filtros" method="get">{{ periodo(desde, hasta) }}<button class="secundario">Ver periodo</button><a class="boton secundario" href="/contabilidad/excel?desde={{ desde }}&hasta={{ hasta }}">Descargar libros en Excel</a></form>
+{% if lista %}<div class="tabla"><table><thead><tr><th>Cuenta</th><th>Tercero</th><th class="num">Débito</th><th class="num">Crédito</th></tr></thead>
+{% for a in lista %}<tbody><tr class="grupo-fila"><td colspan="4"><a href="/contabilidad/comprobantes/{{ a.id }}">Comprobante {{ a.numero }}</a> <span class="suave">{{ a.fecha }}, {{ tipos[a.tipo] }}</span><br>{{ a.descripcion }}</td></tr>
+{% for p in a.partidas %}<tr><td>{{ p.cuenta }} {{ nombres.get(p.cuenta, '') }}</td><td>{{ p.tercero.nombre if p.tercero }}</td><td class="num">{{ p.debito|pesos if p.debito }}</td><td class="num">{{ p.credito|pesos if p.credito }}</td></tr>{% endfor %}</tbody>{% endfor %}
+<tbody><tr class="neto"><td colspan="2">Total del periodo</td><td class="num">{{ total|pesos }}</td><td class="num">{{ total|pesos }}</td></tr></tbody></table></div>{% else %}<p class="suave">No hay comprobantes en este periodo.</p>{% endif %}</section>
+{% endblock %}

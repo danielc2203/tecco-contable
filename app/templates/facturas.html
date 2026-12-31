@@ -1,0 +1,20 @@
+{% extends 'base.html' %}{% from 'macros.html' import oculto %}
+{% block titulo %}Facturas electrónicas{% endblock %}
+{% block contenido %}
+<div class="titulo"><h1>Facturas electrónicas</h1></div>
+{% if resultados %}<section class="tarjeta" role="status"><h2>Resultado de la carga</h2><ul class="lista">
+  {% for x in resultados %}<li><span class="estado {{ 'rechazada' if not x.bien else 'pagada' if x.documento_id else 'radicada' }}">{{ 'No se cargó' if not x.bien else 'Registrada' if x.documento_id else 'Por revisar' }}</span> {% if x.documento_id %}<a href="/documentos/{{ x.documento_id }}">{{ x.mensaje }}</a>{% else %}{% if not x.bien %}<strong>{{ x.archivo }}</strong>: {% endif %}{{ x.mensaje }}{% endif %}</li>{% endfor %}
+</ul></section>{% endif %}
+{% if puede(ctx.rol, 'registrar') %}<form class="tarjeta apilado" method="post" action="/facturas" enctype="multipart/form-data">{{ oculto(csrf) }}
+  <p>Sube los XML o ZIP que llegan al correo o que descargas de la DIAN, de compras y de ventas. Si el tercero ya tiene una factura anterior, se registra sola. Las compras quedan por aprobar.</p>
+  <label>Archivos <span class="pista">XML o ZIP, hasta 20 a la vez y 10 MB en total</span><input type="file" name="archivos" accept=".xml,.zip" multiple required></label>
+  <button>Cargar facturas</button></form>{% endif %}
+<section class="tarjeta"><h2>Por registrar</h2>
+{% if pendientes %}<div class="tabla"><table><thead><tr><th>Factura</th><th>Tercero</th><th>Fecha</th><th class="num">Total</th><th>Qué falta</th><th></th></tr></thead><tbody>
+  {% for f in pendientes %}<tr><td><a href="/facturas/{{ f.id }}/xml">{{ f.numero }}</a><br><span class="suave pequeno">{{ 'Venta' if f.tipo.value == 'factura_emitida' else 'Compra' }}</span></td><td>{{ f.nombre }}<br><span class="suave pequeno">{{ f.tipo_identificacion }} {{ f.identificacion }}</span></td><td>{{ f.fecha }}</td><td class="num">{{ (f.subtotal + f.iva)|pesos }}</td><td>{{ f.nota or 'Revisar y registrar' }}</td>
+    <td>{% if puede(ctx.rol, 'registrar') %}<div class="grupo"><a class="boton" href="/facturas/{{ f.id }}/registrar">Registrar</a><form method="post" action="/facturas/{{ f.id }}/descartar">{{ oculto(csrf) }}<input type="hidden" name="descartada" value="true"><button class="secundario">Descartar</button></form></div>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}<p class="suave">No hay facturas por registrar.</p>{% endif %}</section>
+{% if cerradas %}<section class="tarjeta"><h2>Últimas cargadas</h2><div class="tabla"><table><thead><tr><th>Factura</th><th>Tercero</th><th>Fecha</th><th class="num">Total</th><th>Estado</th></tr></thead><tbody>
+  {% for f in cerradas %}<tr><td><a href="/facturas/{{ f.id }}/xml">{{ f.numero }}</a></td><td>{{ f.nombre }}</td><td>{{ f.fecha }}</td><td class="num">{{ (f.subtotal + f.iva)|pesos }}</td><td>{% if f.situacion == 'registrada' %}<a href="/documentos/{{ f.documento_id }}">{{ f.documento.codigo }}</a>{% else %}Descartada {% if puede(ctx.rol, 'registrar') %}<form method="post" action="/facturas/{{ f.id }}/descartar">{{ oculto(csrf) }}<button class="secundario">Recuperar</button></form>{% endif %}{% endif %}</td></tr>{% endfor %}
+</tbody></table></div></section>{% endif %}
+{% endblock %}

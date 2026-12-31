@@ -1,0 +1,13 @@
+{% extends 'base.html' %}{% from 'macros.html' import estado_emitido %}
+{% block titulo %}Emitir{% endblock %}
+{% block contenido %}
+<div class="titulo"><h1>Emitir facturas y soportes</h1><div class="grupo">{% if puede(ctx.rol, 'registrar') and not faltan %}<a class="boton" href="/emision/nueva">Nueva factura</a>{% endif %}<a class="boton secundario" href="/emision/ajustes">Ajustes</a></div></div>
+{% if faltan %}<section class="tarjeta apilado"><h2>Antes de emitir falta</h2><ul>{% for f in faltan %}<li>{{ f }}</li>{% endfor %}</ul><p>Se completa en <a href="/emision/ajustes">Ajustes</a>.</p></section>
+{% elif datos.ambiente == '2' %}<p class="nota">Estás en modo de prueba: los documentos se numeran y firman, pero no tienen valor fiscal.{% if not envio %} El envío a la DIAN está apagado.{% endif %}</p><br>{% endif %}
+{% if sin_soporte %}<section class="tarjeta"><h2>Cuentas de cobro sin documento soporte</h2><div class="tabla"><table><tbody>
+{% for d in sin_soporte %}<tr><td><a href="/documentos/{{ d.id }}">{{ d.codigo }}</a></td><td>{{ d.tercero.nombre }}</td><td class="num">{{ d.subtotal|pesos }}</td><td class="num">{% if puede(ctx.rol, 'registrar') and not faltan %}<a href="/emision/nueva?documento={{ d.id }}">Hacer soporte</a>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div></section>{% endif %}
+<section class="tarjeta"><h2>Documentos emitidos</h2>{% if lista %}<div class="tabla"><table><thead><tr><th>Número</th><th>Tercero</th><th>Fecha</th><th class="num">Total</th><th>Estado</th></tr></thead><tbody>
+{% for e in lista %}<tr><td><a href="/emision/{{ e.id }}">{{ e.numero }}</a><br><span class="suave pequeno">{{ e.tipo|emitido }}</span></td><td>{{ e.tercero.nombre }}</td><td>{{ e.momento|momento }}</td><td class="num">{{ e.total|pesos }}</td><td>{{ estado_emitido(e) }}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}<p class="suave">Todavía no se ha emitido nada.</p>{% endif %}</section>
+{% endblock %}

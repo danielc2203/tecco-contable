@@ -1,0 +1,10 @@
+[Unit]
+Description=Respaldo de TECCO Contable
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/tecco-contable/despliegue/respaldo.sh
+Nice=10
+IOSchedulingClass=idle

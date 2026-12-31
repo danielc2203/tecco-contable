@@ -1,0 +1,22 @@
+{% extends 'base.html' %}
+{% block titulo %}Informes{% endblock %}
+{% block contenido %}
+<div class="titulo"><h1>Informes</h1></div>
+<section class="tarjeta"><h2>Flujo de caja de las próximas 8 semanas</h2>
+  <p>En bancos hay {{ flujo.en_bancos|pesos }}. Sin contar la reserva de {{ flujo.reserva|pesos }}, quedan <strong>{{ flujo.disponible|pesos }}</strong>.</p>
+  <div class="tabla"><table><thead><tr><th>Semana</th><th class="num">Entra</th><th class="num">Sale</th><th class="num">Queda en bancos</th></tr></thead><tbody>
+  {% for x in flujo.semanas %}<tr><td>{{ x.desde }} a {{ x.hasta }}</td><td class="num">{{ x.entra|pesos }}</td><td class="num">{{ x.sale|pesos }}</td><td class="num">{% if x.saldo < flujo.reserva %}<span class="estado vencida">{{ 'Falta dinero' if x.saldo < 0 else 'Toca la reserva' }}</span> {% endif %}{{ x.saldo|pesos }}</td></tr>{% endfor %}</tbody></table></div>
+  <p class="pista">Supone que todo se cobra y se paga el día que vence. Lo vencido y lo que falta aprobar está incluido.</p></section>
+{% for nombre, filas in carteras %}<section class="tarjeta"><h2>{{ nombre }}, por antigüedad</h2>{% if filas %}<div class="tabla"><table><thead><tr><th>Tercero</th>{% for e in edades %}<th class="num">{{ e }}</th>{% endfor %}<th class="num">Total</th></tr></thead><tbody>
+  {% for f in filas %}<tr><td>{{ f.tercero }}</td>{% for v in f.tramos %}<td class="num">{{ v|pesos if v else '' }}</td>{% endfor %}<td class="num"><strong>{{ f.total|pesos }}</strong></td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="suave">No hay saldos pendientes.</p>{% endif %}</section>{% endfor %}
+<section class="tarjeta"><h2>Ingresos y gastos</h2>
+  <form class="filtros" method="get"><label>Desde<input type="date" name="desde" value="{{ desde }}" required></label><label>Hasta<input type="date" name="hasta" value="{{ hasta }}" required></label><button class="secundario">Ver periodo</button></form>
+  <div class="tabla"><table><tbody>
+  {% for nombre, v in r.ingresos %}<tr><td>{{ nombre }}</td><td class="num">{{ v|pesos }}</td></tr>{% endfor %}<tr class="neto"><td>Ingresos</td><td class="num">{{ r.total_ingresos|pesos }}</td></tr>
+  {% for nombre, v in r.gastos %}<tr><td>{{ nombre }}</td><td class="num">{{ v|pesos }}</td></tr>{% endfor %}<tr class="neto"><td>Gastos</td><td class="num">{{ r.total_gastos|pesos }}</td></tr>
+  <tr class="neto"><td>Resultado</td><td class="num">{{ r.neto|pesos }}</td></tr></tbody></table></div>
+  <h2 class="aparte">Impuestos del periodo</h2><div class="tabla"><table><tbody>
+  <tr><td>IVA de las ventas</td><td class="num">{{ r.iva_ventas|pesos }}</td></tr><tr><td>IVA de las compras</td><td class="num">{{ r.iva_compras|pesos }}</td></tr>
+  <tr><td>Retenciones que practicamos</td><td class="num">{{ r.retenciones_practicadas|pesos }}</td></tr><tr><td>Retenciones que nos practicaron</td><td class="num">{{ r.retenciones_que_nos_hicieron|pesos }}</td></tr></tbody></table></div>
+  <p class="pista">Por la fecha de cada documento aprobado, esté pagado o no, y antes de IVA. Es un control interno: no reemplaza las declaraciones ni los estados financieros del contador.</p></section>
+{% endblock %}

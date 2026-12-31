@@ -1,0 +1,36 @@
+{% extends 'base.html' %}{% from 'macros.html' import oculto, opciones_producto %}
+{% block titulo %}{{ 'Documento soporte' if cuenta else 'Nueva factura' }}{% endblock %}
+{% block contenido %}
+<div class="titulo"><h1>{{ 'Documento soporte de ' + cuenta.codigo if cuenta else 'Nueva factura de venta' }}</h1></div>
+{% if faltan %}<p class="tarjeta">Falta completar los <a href="/emision/ajustes">ajustes de emisión</a>: {{ faltan|join(', ') }}.</p>
+{% elif not cuenta and (not terceros or not conceptos) %}<p class="tarjeta">Crea primero el cliente en <a href="/terceros">Terceros</a> y lo que vendes en <a href="/productos">Productos y servicios</a>.</p>
+{% else %}
+<form class="tarjeta" method="post" action="/emision/nueva">{{ oculto(csrf) }}<input type="hidden" name="ficha" value="{{ v.ficha }}">
+  {% if datos.ambiente == '2' %}<p class="nota">Modo de prueba: sin valor fiscal.</p><br>{% endif %}
+  <div class="campos">
+    {% if cuenta %}<input type="hidden" name="documento_id" value="{{ cuenta.id }}"><p class="ancho">Vendedor: <strong>{{ cuenta.tercero.nombre }}</strong>, {{ cuenta.tercero.tipo_identificacion }} {{ cuenta.tercero.identificacion }}. <a href="/terceros?editar={{ cuenta.tercero.id }}">Completar sus datos</a></p>
+    {% else %}
+    <label>Cliente<select name="tercero_id" required><option value="">Escoge</option>{% for t in terceros %}<option value="{{ t.id }}" {% if t.id|string == v.tercero_id %}selected{% endif %}>{{ t.nombre }}{% if not t.municipio or not t.correo %} (faltan datos){% endif %}</option>{% endfor %}</select></label>
+    {% if contratos %}<label>Contrato <span class="pista">Opcional</span><select name="contrato_id"><option value="">Ninguno</option>{% for c in contratos %}<option value="{{ c.id }}" {% if c.id|string == v.contrato_id %}selected{% endif %}>{{ c.numero }}, {{ c.tercero.nombre }}</option>{% endfor %}</select></label>{% endif %}
+    {% endif %}
+    <label>Vence <span class="pista">Hoy es de contado</span><input type="date" name="vence" value="{{ v.vence }}" min="{{ hoy() }}" required></label>
+    <label>Medio de pago<select name="medio_pago" required>{% for c, nombre in medios.items() %}<option value="{{ c }}" {% if c == v.medio_pago %}selected{% endif %}>{{ nombre }}</option>{% endfor %}</select></label>
+  </div>
+  <h2 class="aparte">Productos o servicios</h2>
+  {% if cuenta %}<p class="pista">Va al producto de la cuenta de cobro: {{ cuenta.concepto.nombre }}, cuenta {{ cuenta.concepto.cuenta or 'sin definir' }}.</p>{% else %}<p class="pista">Escoge el producto: entre paréntesis está la cuenta contable a la que entra el ingreso. Lo que dejes vacío se toma del producto.</p>{% endif %}
+  <div class="tabla"><table class="renglones"><thead><tr>{% if not cuenta %}<th>Producto</th>{% endif %}<th>Descripción</th>{% if cuenta %}<th>Código</th>{% endif %}<th>Cantidad</th><th>Unidad</th><th>Valor unitario</th><th>IVA</th></tr></thead><tbody>
+  {% for x in renglones %}<tr>
+    {% if not cuenta %}<td class="amplia"><select name="producto" aria-label="Producto" {% if loop.first %}required{% endif %}><option value="">Escoge</option>{{ opciones_producto(conceptos, x.producto) }}</select></td>{% endif %}
+    <td class="amplia"><input name="descripcion" value="{{ x.descripcion }}" maxlength="300" aria-label="Descripción" {% if cuenta %}required{% endif %}></td>
+    {% if cuenta %}<td><input name="codigo" value="{{ x.codigo }}" maxlength="30" aria-label="Código"></td>{% endif %}
+    <td><input name="cantidad" value="{{ x.cantidad }}" inputmode="decimal" placeholder="1" aria-label="Cantidad"></td>
+    <td><select name="unidad" aria-label="Unidad">{% if not cuenta %}<option value="">La del producto</option>{% endif %}{% for c, nombre in unidades.items() %}<option value="{{ c }}" {% if c == x.unidad %}selected{% endif %}>{{ nombre }}</option>{% endfor %}</select></td>
+    <td><input name="precio" value="{{ x.precio }}" inputmode="decimal" aria-label="Valor unitario" {% if cuenta %}required{% endif %}></td>
+    <td>{% if cuenta %}<input type="hidden" name="iva" value="">No lleva{% else %}<select name="iva" aria-label="IVA">{% for c, nombre in [('producto', 'El del producto'), ('19', '19 %'), ('5', '5 %'), ('0', 'Exento'), ('', 'Excluido')] %}<option value="{{ c }}" {% if c == x.iva %}selected{% endif %}>{{ nombre }}</option>{% endfor %}</select>{% endif %}</td></tr>{% endfor %}
+  </tbody></table></div>
+  <label class="aparte">Observaciones <span class="pista">Salen en el documento</span><textarea name="nota" rows="2" maxlength="500">{{ v.nota }}</textarea></label>
+  {% if not cuenta and tarifas %}<fieldset class="aparte"><legend>Retenciones que hará el cliente <span class="pista">No salen en la factura; ajustan lo que esperas recibir</span></legend>{% for t in tarifas %}<label class="opcion"><input type="checkbox" name="tarifas" value="{{ t.id }}" {% if t.id|string in v.tarifas %}checked{% endif %}>{{ t.nombre }}, {{ t.porcentaje|porcentaje }}</label>{% endfor %}</fieldset>{% endif %}
+  <p class="pista aparte">Al firmar se asigna el número siguiente y ya no se puede cambiar el contenido. Un error se corrige con una nota.</p>
+  <div class="acciones"><button>Numerar y firmar</button><a class="boton secundario" href="/emision">Cancelar</a></div>
+</form>{% endif %}
+{% endblock %}

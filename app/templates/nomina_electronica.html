@@ -1,0 +1,25 @@
+{% extends 'base.html' %}{% from 'macros.html' import oculto, estado_emitido %}
+{% block titulo %}Nómina electrónica{% endblock %}
+{% block contenido %}
+{% set edita = puede(ctx.rol, 'nomina') %}{% set administra = puede(ctx.rol, 'administrar') %}
+<div class="titulo"><div><h1>Nómina electrónica</h1><div class="suave">{{ titulo|capitalize }}. Se informa a la DIAN hasta el {{ limite }}</div></div><a class="boton secundario" href="/nomina">Volver a nómina</a></div>
+<form class="tarjeta filtros" method="get" action="/nomina-electronica"><label>Mes<select name="mes">{% for m in meses %}<option value="{{ loop.index }}" {% if loop.index == mes %}selected{% endif %}>{{ m|capitalize }}</option>{% endfor %}</select></label><label>Año<input name="ano" value="{{ ano }}" inputmode="numeric" maxlength="4" required></label><button class="secundario">Ver</button></form>
+{% if faltan %}<section class="tarjeta apilado"><h2>Falta para firmar</h2><ul>{% for x in faltan %}<li>{{ x }}</li>{% endfor %}</ul>
+{% if not datos %}<p><a href="/emision/ajustes">Escribe los datos fiscales de la empresa</a></p>{% elif administra and datos.nomina_ambiente == '2' %}<form method="post" action="/nomina-electronica/preparar">{{ oculto(csrf) }}<button>Preparar un ensayo</button><p class="pista">Usa un certificado de prueba. No se envía nada a la DIAN.</p></form>{% endif %}</section>{% endif %}
+<section class="tarjeta"><h2>Documentos del mes</h2>
+{% if filas %}<p class="suave">Un documento por contrato, con todo lo aprobado en el mes: sueldo, prima, cesantías e intereses y liquidación final.</p>
+<div class="tabla"><table><thead><tr><th>Empleado</th><th class="num">Devengado</th><th class="num">Deducido</th><th>Documento</th><th>Qué sigue</th></tr></thead><tbody>
+{% for f in filas %}<tr><td>{{ f.empleado.tercero.nombre }}</td><td class="num">{{ f.devengado|pesos if f.contenido }}</td><td class="num">{{ f.deducido|pesos if f.contenido }}</td>
+<td>{% for x in f.historia %}<div><a href="/nomina-electronica/{{ x.id }}">{{ x.numero }}</a> {% if f.vigente and x.id == f.vigente.id or loop.last %}{{ estado_emitido(x) }}{% else %}<span class="suave pequeno">con ajuste posterior</span>{% endif %}</div>{% else %}<span class="suave">Sin firmar</span>{% endfor %}</td>
+<td>{% if f.falta %}<span class="estado vencida">Falta</span> {{ f.falta }}{% elif f.situacion == 'nueva' %}Firmar el documento{% elif f.situacion == 'sobra' %}<span class="estado vencida">Revisar</span> La nómina se anuló después de firmar{% elif f.situacion == 'cambio' %}<span class="estado vencida">Cambió</span> La nómina cambió después de firmar{% elif no_envia[f.vigente.id] %}<span class="suave">Al día. {{ no_envia[f.vigente.id] }}</span>{% elif f.vigente.estado.value == 'firmado' and edita %}<form method="post" action="/nomina-electronica/{{ f.vigente.id }}/enviar">{{ oculto(csrf) }}<button>Enviar a la DIAN</button></form>{% else %}Al día{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+{% if edita %}<form class="acciones" method="post" action="/nomina-electronica">{{ oculto(csrf) }}<input type="hidden" name="ano" value="{{ ano }}"><input type="hidden" name="mes" value="{{ mes }}"><button {% if faltan %}disabled{% endif %}>Firmar lo pendiente</button></form>{% endif %}
+{% else %}<p class="suave">No hay nóminas aprobadas en este mes.</p>{% endif %}</section>
+<section class="tarjeta apilado"><h2>Software de nómina</h2><p>Se registra y se habilita en la DIAN aparte del de facturación. Usa el mismo certificado.</p>
+{% if datos %}<p>Ambiente: <strong>{{ 'Producción' if datos.nomina_ambiente == '1' else 'Pruebas' }}</strong>. Software: <code>{{ datos.nomina_software_id or 'sin definir' }}</code></p>
+{% if administra %}<details><summary>Cambiar</summary><form class="apilado angosto" method="post" action="/nomina-electronica/software">{{ oculto(csrf) }}
+<label>Identificador del software<input name="software_id" value="{{ datos.nomina_software_id }}" maxlength="36" required></label>
+<label>PIN <span class="pista">Vacío conserva el actual</span><input name="pin" maxlength="5" inputmode="numeric" autocomplete="off"></label>
+<label>Identificador del set de pruebas <span class="pista">Vacío cuando la DIAN ya lo aprobó</span><input name="set_pruebas" value="{{ datos.nomina_set_pruebas }}" maxlength="36"></label>
+<label>Ambiente<select name="ambiente"><option value="2">Pruebas</option><option value="1" {% if datos.nomina_ambiente == '1' %}selected{% endif %}>Producción</option></select></label>
+<button>Guardar software</button></form></details>{% endif %}{% endif %}</section>
+{% endblock %}

@@ -27,7 +27,7 @@ def m(ctx, monkeypatch):
     from app import plan
 
     plan.cargar_basico(ctx)
-    cuentas = {mundo.gasto: "511035", mundo.ingreso: "415540", mundo.banco: "111005"}
+    cuentas = {mundo.gasto: "51103501", mundo.ingreso: "41554001", mundo.banco: "11100501"}
     for c, cuenta in cuentas.items():
         s.guardar_concepto(ctx, id_=c.id, tipo=c.tipo, nombre=c.nombre, cuenta=cuenta, activo=True)
     contabilidad.guardar_papeles(ctx, contabilidad.propuestas(ctx))
@@ -65,7 +65,7 @@ def comprar(m, subtotal, iva=0, tarifas=(), concepto=None):
     )
 
 
-def crear_tarifa(m, nombre, porcentaje, cuenta, a_favor="135515", base=BaseRetencion.SUBTOTAL):
+def crear_tarifa(m, nombre, porcentaje, cuenta, a_favor="13551501", base=BaseRetencion.SUBTOTAL):
     return s.crear_tarifa(
         m.ctx, nombre=nombre, base=base, porcentaje=D(porcentaje), base_minima=D(0),
         cuenta=cuenta, cuenta_a_favor=a_favor, desde=date(2026, 1, 1),
@@ -86,12 +86,12 @@ def casillas(x) -> dict[int, int]:
 
 
 def test_iva_del_periodo(m):
-    reteiva = crear_tarifa(m, "ReteIVA", "15", "236705", "135517", BaseRetencion.IVA)
+    reteiva = crear_tarifa(m, "ReteIVA", "15", "23670501", "13551701", BaseRetencion.IVA)
     vender(m, 10000000, 1900000, [reteiva])
     vender(m, 2000000, 100000)
     vender(m, 500000)
     comprar(m, 3000000, 570000)
-    comprar(m, 1000000, 190000, concepto=gasto(m, "Papelería", "519530"))
+    comprar(m, 1000000, 190000, concepto=gasto(m, "Papelería", "51953001"))
     comprar(m, 400000)
     x = impuestos.iva(m.ctx, *ENERO, saldo_anterior=D(200000))
     assert casillas(x) == {
@@ -168,10 +168,10 @@ def test_no_responsable_no_descuenta(m):
 
 
 def test_retencion_del_mes(m, monkeypatch):
-    honorarios = crear_tarifa(m, "Honorarios", "10", "236515")
-    servicios = crear_tarifa(m, "Servicios", "4", "236525")
-    reteiva = crear_tarifa(m, "ReteIVA", "15", "236705", "135517", BaseRetencion.IVA)
-    reteica = crear_tarifa(m, "ReteICA", "0.966", "236805", "135518")
+    honorarios = crear_tarifa(m, "Honorarios", "10", "23651501")
+    servicios = crear_tarifa(m, "Servicios", "4", "23652501")
+    reteiva = crear_tarifa(m, "ReteIVA", "15", "23670501", "13551701", BaseRetencion.IVA)
+    reteica = crear_tarifa(m, "ReteICA", "0.966", "23680501", "13551801")
     natural = documento(m, TipoDocumento.CUENTA_COBRO, m.contratista, 2000000, 0, [honorarios])
     comprar(m, 5000000, 950000, [servicios, reteiva, reteica])
     e = emplear(m, m.tercero("Laura Peña", "CC", "1000222", False), salario=D(12000000))
@@ -209,10 +209,10 @@ def test_retencion_vacia_dice_que_no_se_presenta(m):
 
 
 def test_ica(m):
-    reteica = crear_tarifa(m, "ReteICA", "0.966", "236805", "135518")
+    reteica = crear_tarifa(m, "ReteICA", "0.966", "23680501", "13551801")
     vender(m, 10000000, 1900000, [reteica])
     comprar(m, 1000000, 190000, [reteica])
-    mover(m, TipoCaja.ENTRADA, 50000, "421005", fecha=s.hoy())
+    mover(m, TipoCaja.ENTRADA, 50000, "42100501", fecha=s.hoy())
     x = impuestos.ica(
         m.ctx, *ENERO, tarifa=D(10), fuera=D(1000000), avisos_tableros=True
     )  # fmt: skip
@@ -243,15 +243,15 @@ def fila_de(f, concepto, numero) -> dict:
 
 
 def test_exogena(m):
-    honorarios = crear_tarifa(m, "Honorarios", "10", "236515")
-    reteiva = crear_tarifa(m, "ReteIVA", "15", "236705", "135517", BaseRetencion.IVA)
+    honorarios = crear_tarifa(m, "Honorarios", "10", "23651501")
+    reteiva = crear_tarifa(m, "ReteIVA", "15", "23670501", "13551701", BaseRetencion.IVA)
     documento(m, TipoDocumento.CUENTA_COBRO, m.contratista, 100000, 0, [honorarios])
-    nube = gasto(m, "Nube", "513555")
+    nube = gasto(m, "Nube", "51355501")
     comprar(m, 5000000, 950000, [reteiva], nube)
     chico = m.tercero("Chico SAS", "NIT", f"900111222-{s.digito_verificacion('900111222')}", True)
     documento(m, TipoDocumento.FACTURA_RECIBIDA, chico, 50000, 9500, (), nube)
     vender(m, 20000000, 3800000, [honorarios, reteiva])
-    mover(m, TipoCaja.ENTRADA, 70000, "421005", fecha=s.hoy())
+    mover(m, TipoCaja.ENTRADA, 70000, "42100501", fecha=s.hoy())
     emplear(m, m.tercero("Laura Peña", "CC", "1000222", False), eps="Salud Vida",
             salario=D(8000000))  # fmt: skip
     liquidar(m)
@@ -301,9 +301,9 @@ def test_exogena_cuadra_con_los_libros(m):
     comprar(m, 5000000, 950000)
     d = comprar(m, 700000)
     s.anular(m.ctx, d.id, "error")
-    manual(m, ("511510", 40000, 0), ("111005", 0, 40000), fecha=s.hoy())
-    manual(m, ("516020", 90000, 0), ("159220", 0, 90000), fecha=s.hoy())
-    manual(m, ("152805", 800000, 0), ("310505", 0, 800000), fecha=s.hoy())
+    manual(m, ("51151001", 40000, 0), ("11100501", 0, 40000), fecha=s.hoy())
+    manual(m, ("51602001", 90000, 0), ("15922001", 0, 90000), fecha=s.hoy())
+    manual(m, ("15280501", 800000, 0), ("31050501", 0, 800000), fecha=s.hoy())
     x = exogena.armar(m.ctx, 2027)
     f = x.formato("1001")
     # Los saldos iniciales no son compras.

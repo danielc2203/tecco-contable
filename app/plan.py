@@ -3,15 +3,31 @@
 import csv
 import re
 from dataclasses import dataclass, field
+from io import BytesIO
 from pathlib import Path
 
-from sqlalchemy import select
+from openpyxl import Workbook
+from sqlalchemy import select, update
 
 from app import servicios as s
 from app.banco import _simple, leer_excel
-from app.models import Concepto, Cuenta, CuentaDeSistema, Empresa, Partida, TarifaRetencion
+from app.exportar import _hoja
+from app.models import (
+    Concepto,
+    Cuenta,
+    CuentaDeSistema,
+    Empresa,
+    Partida,
+    Retencion,
+    TarifaRetencion,
+)
 
-NIVELES = (1, 2, 4, 6, 8, 10)
+NOMBRES = {
+    1: "Clase", 2: "Grupo", 4: "Cuenta", 6: "Subcuenta", 8: "Auxiliar", 10: "Subauxiliar",
+}  # fmt: skip
+NIVELES = tuple(NOMBRES)
+# Solo reciben movimientos los auxiliares, como en Siigo.
+AUXILIAR = 8
 MAXIMO_CUENTAS = 5000
 BASICO = Path(__file__).parent / "datos" / "plan_basico.csv"
 
@@ -38,17 +54,33 @@ def _grupos(codigos) -> set[str]:
     return {padre(c) for c in codigos}
 
 
+def transaccionales(codigos) -> set[str]:
+    """Los auxiliares que no tienen otra cuenta debajo."""
+    codigos = set(codigos)
+    return {c for c in codigos - _grupos(codigos) if len(c) >= AUXILIAR}
+
+
 def movimiento(ctx: s.Contexto) -> list[Cuenta]:
-    """Las que se pueden usar: activas y sin otras debajo."""
+    """Las que se pueden usar: auxiliares activos y sin otras cuentas debajo."""
     todas = listar(ctx)
-    grupos = _grupos(c.codigo for c in todas)
-    return [c for c in todas if c.activa and c.codigo not in grupos]
+    usables = transaccionales(c.codigo for c in todas)
+    return [c for c in todas if c.activa and c.codigo in usables]
+
+
+def sin_auxiliar(cuentas: list[Cuenta]) -> list[Cuenta]:
+    """Subcuentas activas que todavía no se pueden usar porque no tienen auxiliar."""
+    grupos = _grupos(c.codigo for c in cuentas)
+    return [c for c in cuentas if len(c.codigo) == 6 and c.activa and c.codigo not in grupos]
 
 
 @dataclass
 class Nodo:
     cuenta: Cuenta
     hijos: list["Nodo"] = field(default_factory=list)
+
+    @property
+    def transaccional(self) -> bool:
+        return not self.hijos and len(self.cuenta.codigo) >= AUXILIAR
 
 
 def arbol(cuentas: list[Cuenta]) -> list[Nodo]:
@@ -71,49 +103,86 @@ def _bloquear(ctx: s.Contexto) -> None:
 
 
 def _en_uso(ctx: s.Contexto) -> dict[str, str]:
-    usos = {t.cuenta: t.nombre for t in ctx.db.scalars(ctx.listar(TarifaRetencion)) if not t.hasta}
-    usos |= {c.cuenta: c.nombre for c in ctx.db.scalars(ctx.listar(Concepto, Concepto.activo))}
+    usos = {}
+    for t in ctx.db.scalars(ctx.listar(TarifaRetencion, TarifaRetencion.hasta.is_(None))):
+        usos |= {t.cuenta: t.nombre, t.cuenta_a_favor: t.nombre}
+    for c in ctx.db.scalars(ctx.listar(Concepto, Concepto.activo)):
+        usos |= {c.cuenta: c.nombre, c.cuenta_devoluciones: c.nombre}
     usos |= {c.cuenta: "Contabilidad, Ajustes" for c in ctx.db.scalars(ctx.listar(CuentaDeSistema))}
     usos.pop("", None)
     return usos
 
 
-def _crear(ctx: s.Contexto, nuevas: list[tuple[str, str, bool]]) -> None:
+def _mover_usos(ctx: s.Contexto, de: str, a: str) -> None:
+    """Lo que usaba una cuenta que ahora agrupa otras pasa a su auxiliar."""
+    for modelo, campo in (
+        (Concepto, "cuenta"), (Concepto, "cuenta_devoluciones"), (CuentaDeSistema, "cuenta"),
+        (TarifaRetencion, "cuenta"), (TarifaRetencion, "cuenta_a_favor"),
+        (Retencion, "cuenta"), (Retencion, "cuenta_a_favor"),
+    ):  # fmt: skip
+        ctx.db.execute(
+            update(modelo)
+            .where(modelo.empresa_id == ctx.empresa.id, getattr(modelo, campo) == de)
+            .values({campo: a})
+        )
+    ctx.auditar("mover", "cuenta", de, a=a)
+
+
+def _crear(ctx: s.Contexto, nuevas: list[tuple[str, str, bool]]) -> str:
+    """Agrega las cuentas y devuelve qué se cambió de cuenta, si algo cambió."""
     existentes = {c.codigo for c in listar(ctx)}
     todas = existentes | {codigo for codigo, _, _ in nuevas}
     for codigo, _, _ in nuevas:
         if len(codigo) > 1 and padre(codigo) not in todas:
             raise s.ErrorNegocio(f"Falta la cuenta {padre(codigo)}, de la que depende {codigo}")
-    usos = _en_uso(ctx)
     # Solo importa lo que esta carga convierte en grupo, no lo que ya lo era.
-    for codigo in sorted((_grupos(c for c, _, _ in nuevas) - _grupos(existentes)) & usos.keys()):
-        raise s.ErrorNegocio(
-            f"«{usos[codigo]}» usa la cuenta {codigo}. Cámbiale la cuenta antes de dividirla"
-        )
     nuevos_grupos = _grupos(c for c, _, _ in nuevas) - _grupos(existentes)
     con_saldo = ctx.db.scalar(
         select(Partida.cuenta)
         .where(Partida.empresa_id == ctx.empresa.id, Partida.cuenta.in_(nuevos_grupos))
+        .order_by(Partida.cuenta)
         .limit(1)
     )
     if con_saldo:
-        raise s.ErrorNegocio(f"La cuenta {con_saldo} ya tiene movimientos y no se puede dividir")
+        raise s.ErrorNegocio(
+            f"La cuenta {con_saldo} ya tiene movimientos y no se puede dividir. Crea la nueva al "
+            f"lado, dentro de {padre(con_saldo)}"
+        )
+    usos, movidas = _en_uso(ctx), []
+    finales = transaccionales(todas)
+    for codigo in sorted(nuevos_grupos & usos.keys()):
+        debajo = sorted(
+            c for c, _, activa in nuevas
+            if activa and c in finales and c.startswith(codigo) and c != codigo
+        )  # fmt: skip
+        if len(debajo) > 1:
+            raise s.ErrorNegocio(
+                f"«{usos[codigo]}» usa la cuenta {codigo}, que ahora tendría varias debajo. "
+                f"Agrega primero solo la {debajo[0]} o cámbiale la cuenta"
+            )
+        if debajo:
+            movidas.append((codigo, debajo[0]))
     ctx.db.add_all(
         Cuenta(empresa_id=ctx.empresa.id, codigo=codigo, nombre=nombre, activa=activa)
         for codigo, nombre, activa in nuevas
     )
     ctx.db.flush()
+    for de, a in movidas:
+        _mover_usos(ctx, de, a)
+    return "".join(f". «{usos[de]}» ahora usa la {a}" for de, a in movidas)
 
 
-def agregar(ctx: s.Contexto, codigo: str, nombre: str) -> None:
+def agregar(ctx: s.Contexto, codigo: str, nombre: str) -> str:
     _bloquear(ctx)
     codigo = _codigo(codigo)
     nombre = s._texto(nombre, "el nombre", 160)
     if ctx.db.scalar(ctx.listar(Cuenta, Cuenta.codigo == codigo)):
         raise s.ErrorNegocio(f"La cuenta {codigo} ya existe")
-    _crear(ctx, [(codigo, nombre, True)])
+    movidas = _crear(ctx, [(codigo, nombre, True)])
     ctx.auditar("crear", "cuenta", codigo, nombre=f"{codigo} {nombre}")
     ctx.db.commit()
+    s.contabilizar(ctx)
+    return f"{NOMBRES[len(codigo)]} {codigo} creada{movidas}"
 
 
 def editar(ctx: s.Contexto, id_: int, nombre: str, activa: bool) -> None:
@@ -139,7 +208,8 @@ def importar(ctx: s.Contexto, contenido: bytes, *, es_modelo: bool = False) -> s
     filas = leer_excel(contenido, MAXIMO_CUENTAS + 50)
     columnas, inicio = {}, 0
     for i, fila in enumerate(filas[:20]):
-        titulos = [_simple(c) for c in fila]
+        # El balance de prueba de Siigo los llama «Código cuenta contable».
+        titulos = [_simple(c).removesuffix(" cuenta contable") for c in fila]
         if "codigo" in titulos and "nombre" in titulos:
             columnas = {t: n for n, t in enumerate(titulos) if t in ("codigo", "nombre", "activo")}
             inicio = i + 1
@@ -175,19 +245,61 @@ def importar(ctx: s.Contexto, contenido: bytes, *, es_modelo: bool = False) -> s
     if len(leidas) > MAXIMO_CUENTAS:
         raise s.ErrorNegocio(f"El Excel trae más de {MAXIMO_CUENTAS} cuentas")
     nuevas = [c for codigo, c in leidas.items() if codigo not in existentes]
-    _crear(ctx, nuevas)
+    movidas = _crear(ctx, nuevas)
     ctx.auditar("importar", "cuenta", "", nuevas=len(nuevas), existentes=len(leidas) - len(nuevas))
     ctx.db.commit()
-    return f"Cuentas agregadas: {len(nuevas)}. Ya estaban: {len(leidas) - len(nuevas)}"
+    s.contabilizar(ctx)
+    aviso = f"Cuentas agregadas: {len(nuevas)}. Ya estaban: {len(leidas) - len(nuevas)}{movidas}"
+    if faltan := len(sin_auxiliar(listar(ctx))):
+        aviso += f". Subcuentas sin auxiliar: {faltan}"
+    return aviso
+
+
+def _auxiliares(cuentas: list[tuple[str, str, bool]]) -> list[tuple[str, str, bool]]:
+    """El auxiliar 01 de cada subcuenta que no tenga ninguno, con el mismo nombre."""
+    grupos = _grupos(c for c, _, _ in cuentas)
+    return [(f"{c}01", n, a) for c, n, a in cuentas if len(c) == 6 and c not in grupos]
+
+
+def crear_auxiliares(ctx: s.Contexto) -> str:
+    _bloquear(ctx)
+    nuevas = _auxiliares([(c.codigo, c.nombre, c.activa) for c in listar(ctx)])
+    movidas = _crear(ctx, nuevas)
+    ctx.auditar("importar", "cuenta", "", nuevas=len(nuevas), origen="auxiliares")
+    ctx.db.commit()
+    s.contabilizar(ctx)
+    return f"Auxiliares creados: {len(nuevas)}{movidas}"
+
+
+def excel(ctx: s.Contexto) -> bytes:
+    """El plan con las columnas de Siigo. Se puede corregir y volver a cargar."""
+    cuentas = listar(ctx)
+    usables = transaccionales(c.codigo for c in cuentas)
+    si_no = {True: "Sí", False: "No"}
+    libro = Workbook()
+    libro.remove(libro.active)
+    _hoja(
+        libro, "Plan de cuentas", ["Nivel", "Transaccional", "Código", "Nombre", "Activo"],
+        [
+            [NOMBRES[len(c.codigo)], si_no[c.codigo in usables], c.codigo, c.nombre,
+             si_no[c.activa]]
+            for c in cuentas
+        ],
+    )  # fmt: skip
+    salida = BytesIO()
+    libro.save(salida)
+    return salida.getvalue()
 
 
 def cargar_basico(ctx: s.Contexto) -> str:
     """Agrega las cuentas más comunes de una empresa de servicios, sin tocar las que existan."""
     _bloquear(ctx)
-    existentes = {c.codigo for c in listar(ctx)}
+    existentes = {c.codigo: (c.codigo, c.nombre, c.activa) for c in listar(ctx)}
     with BASICO.open(encoding="utf-8", newline="") as archivo:
         nuevas = [(c, n, True) for c, n in csv.reader(archivo) if c not in existentes]
-    _crear(ctx, nuevas)
+    nuevas += _auxiliares([*existentes.values(), *nuevas])
+    movidas = _crear(ctx, nuevas)
     ctx.auditar("importar", "cuenta", "", nuevas=len(nuevas), origen="plan básico")
     ctx.db.commit()
-    return f"Cuentas agregadas: {len(nuevas)}. Ajústalas antes de contabilizar"
+    s.contabilizar(ctx)
+    return f"Cuentas agregadas: {len(nuevas)}{movidas}. Ajústalas antes de contabilizar"

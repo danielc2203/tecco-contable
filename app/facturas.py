@@ -48,13 +48,13 @@ def sugerir(ctx: s.Contexto, tercero_id: int | None, tipo, fecha, subtotal, iva)
     )
     if not anterior:
         return Sugerencia(
-            duda="Es la primera de este tercero: escoge el concepto y las retenciones"
+            duda="Es la primera de este tercero: escoge el producto o servicio y las retenciones"
         )
     salida = Sugerencia()
     if anterior.concepto.activo:
         salida.concepto_id = anterior.concepto_id
     else:
-        salida.duda = "El concepto que se usaba ya no está activo"
+        salida.duda = "El producto o servicio que se usaba ya no está activo"
     for r in anterior.retenciones:
         tarifa = ctx.db.scalar(
             ctx.listar(
@@ -173,7 +173,7 @@ def _registrar_sola(ctx: s.Contexto, factura: FacturaElectronica) -> tuple[Docum
     """Registra la factura sin preguntar, solo cuando no hay nada que decidir."""
     tercero = tercero_de(ctx, factura)
     if tercero is None:
-        return None, "Tercero nuevo: revisa sus datos, el concepto y las retenciones"
+        return None, "Tercero nuevo: revisa sus datos, el producto o servicio y las retenciones"
     igual = ctx.db.scalar(
         ctx.listar(
             Documento,

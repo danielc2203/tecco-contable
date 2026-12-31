@@ -26,6 +26,7 @@ from app.models import (
     CuentaDeSistema,
     DatosFiscales,
     Documento,
+    Emitido,
     Empresa,
     Estado,
     EstadoNomina,
@@ -38,6 +39,7 @@ from app.models import (
     TipoAsiento,
     TipoCaja,
     TipoDocumento,
+    TipoEmitido,
     TipoNomina,
     Volante,
 )
@@ -146,7 +148,7 @@ def propuestas(ctx: s.Contexto) -> dict[str, str]:
         if papel in definidas:
             continue
         debajo = [c for c in codigos if c.startswith(usual)]
-        finales = [c for c in debajo if not any(o != c and o.startswith(c) for o in debajo)]
+        finales = list(plan.transaccionales(debajo))
         if len(finales) == 1:
             salida[papel] = finales[0]
     return salida
@@ -233,8 +235,7 @@ class _Cuentas:
     def __init__(self, ctx: s.Contexto):
         self.papeles = papeles(ctx)
         todas = list(ctx.db.scalars(ctx.listar(Cuenta)))
-        grupos = {plan.padre(c.codigo) for c in todas}
-        self.usables = {c.codigo for c in todas if c.codigo not in grupos}
+        self.usables = plan.transaccionales(c.codigo for c in todas)
 
     def papel(self, nombre: str) -> str:
         if nombre not in self.papeles:
@@ -245,13 +246,13 @@ class _Cuentas:
         if not codigo:
             raise Falta(f"«{de_que}» no tiene cuenta contable")
         if codigo not in self.usables:
-            raise Falta(f"La cuenta {codigo} de «{de_que}» no está en el último nivel del plan")
+            raise Falta(f"La cuenta {codigo} de «{de_que}» no es un auxiliar del plan de cuentas")
         return codigo
 
 
 def _de_documento(d: Documento, cuentas: _Cuentas, descuenta_iva: bool) -> Borrador:
     b = Borrador(d.fecha, f"{d.codigo}, {d.numero}: {d.descripcion}")
-    concepto = cuentas.revisar(d.concepto.cuenta, d.concepto.nombre)
+    reparto = [(cuentas.revisar(c.cuenta, c.nombre), v) for c, v in d.reparto]
     if d.clase == Clase.POR_COBRAR:
         b.mover(cuentas.papel("clientes"), d.neto, d.tercero_id)
         for r in d.retenciones:
@@ -260,14 +261,17 @@ def _de_documento(d: Documento, cuentas: _Cuentas, descuenta_iva: bool) -> Borra
                 cuentas.revisar(propia, r.nombre) if propia else cuentas.papel("retencion_a_favor")
             )
             b.mover(cuenta, r.valor, d.tercero_id)
-        b.mover(concepto, -d.subtotal, d.tercero_id)
+        for cuenta, valor in reparto:
+            b.mover(cuenta, -valor, d.tercero_id)
         if d.iva:
             b.mover(cuentas.papel("iva_ventas"), -d.iva, d.tercero_id)
         return b
-    b.mover(concepto, d.subtotal, d.tercero_id)
+    for cuenta, valor in reparto:
+        b.mover(cuenta, valor, d.tercero_id)
     if d.iva:
         # Sin derecho a descontarlo, el IVA es parte del costo.
-        b.mover(cuentas.papel("iva_compras") if descuenta_iva else concepto, d.iva, d.tercero_id)
+        de_iva = cuentas.papel("iva_compras") if descuenta_iva else reparto[0][0]
+        b.mover(de_iva, d.iva, d.tercero_id)
     for r in d.retenciones:
         propia = r.cuenta
         cuenta = (
@@ -381,13 +385,17 @@ def _faltantes(ctx: s.Contexto, modelo, tipo: TipoAsiento, *filtros):
     return ctx.listar(modelo, ~hecho, *filtros).order_by(modelo.id)
 
 
+def _descuenta_iva(ctx: s.Contexto) -> bool:
+    fiscales = ctx.db.scalar(ctx.listar(DatosFiscales))
+    return fiscales is None or fiscales.responsable_iva
+
+
 def _por_contabilizar(ctx: s.Contexto) -> Iterator[tuple[TipoAsiento, int, str, str, object]]:
     """Cada registro sin comprobante: tipo, id, nombre, enlace y cómo armarlo."""
-    fiscales = ctx.db.scalar(ctx.listar(DatosFiscales))
-    descuenta = fiscales is None or fiscales.responsable_iva
+    descuenta = _descuenta_iva(ctx)
     carga = (
         selectinload(Documento.concepto), selectinload(Documento.tercero),
-        selectinload(Documento.retenciones),
+        selectinload(Documento.retenciones), selectinload(Documento.partes),
     )  # fmt: skip
     for d in ctx.db.scalars(
         _faltantes(
@@ -410,7 +418,7 @@ def _por_contabilizar(ctx: s.Contexto) -> Iterator[tuple[TipoAsiento, int, str, 
     ):
         yield (
             TipoAsiento.ANULACION, d.id, d.codigo, f"/documentos/{d.id}",
-            lambda c, d=d: _deshacer(ctx, d, TipoAsiento.DOCUMENTO, f"Anulación de {d.codigo}"),
+            lambda c, d=d: _anular_documento(ctx, d, c),
         )  # fmt: skip
     for p in ctx.db.scalars(
         _faltantes(ctx, Pago, TipoAsiento.PAGO).options(
@@ -465,6 +473,23 @@ def _deshacer(ctx: s.Contexto, registro, tipo: TipoAsiento, descripcion: str) ->
     return _reverso_de(original, s.hoy(), descripcion)
 
 
+def _anular_documento(ctx: s.Contexto, d: Documento, cuentas: _Cuentas) -> Borrador:
+    b = _deshacer(ctx, d, TipoAsiento.DOCUMENTO, f"Anulación de {d.codigo}")
+    con_nota = ctx.db.scalar(
+        ctx.listar(
+            Emitido, Emitido.documento_id == d.id, Emitido.tipo == TipoEmitido.FACTURA,
+            Emitido.nota_que_anula.has(),
+        ).limit(1)
+    )  # fmt: skip
+    if con_nota:
+        # Con nota crédito el ingreso queda como estaba y se muestra la devolución aparte.
+        for c, valor in d.reparto:
+            if c.cuenta_devoluciones and b.partidas.get((c.cuenta, d.tercero_id), CERO) >= valor:
+                b.mover(c.cuenta, -valor, d.tercero_id)
+                b.mover(cuentas.revisar(c.cuenta_devoluciones, c.nombre), valor, d.tercero_id)
+    return b
+
+
 def _reverso_de(a: Asiento, fecha: date, descripcion: str) -> Borrador:
     b = Borrador(fecha, descripcion)
     for p in a.partidas:
@@ -503,6 +528,42 @@ def contabilizar(ctx: s.Contexto, *, guardar: bool = True) -> list[Pendiente]:
     if guardar:
         ctx.db.commit()
     return pendientes
+
+
+@dataclass
+class Vista:
+    """Cómo quedó, o cómo quedaría, un documento en los libros."""
+
+    asiento: Asiento | None = None
+    # Cuenta, nombre, débito y crédito.
+    partidas: list[tuple[str, str, Decimal, Decimal]] = field(default_factory=list)
+    falta: str = ""
+
+
+def vista_documento(ctx: s.Contexto, d: Documento) -> Vista:
+    asiento = ctx.db.scalar(
+        ctx.listar(
+            Asiento, Asiento.tipo == TipoAsiento.DOCUMENTO, Asiento.origen_id == d.id
+        ).options(selectinload(Asiento.partidas))
+    )
+    if asiento:
+        valores = [(p.cuenta, p.debito - p.credito) for p in asiento.partidas]
+    elif d.estado in (Estado.ANULADA, Estado.RECHAZADA):
+        return Vista()
+    else:
+        try:
+            b = _de_documento(d, _Cuentas(ctx), _descuenta_iva(ctx))
+        except Falta as e:
+            return Vista(falta=str(e))
+        valores = [(c, v) for (c, _), v in b.partidas.items() if v]
+    nombres = _nombres(ctx)
+    return Vista(
+        asiento,
+        [
+            (c, nombres.get(c, ""), max(v, CERO), max(-v, CERO))
+            for c, v in sorted(valores, key=lambda x: (x[1] < 0, x[0]))
+        ],
+    )
 
 
 @dataclass

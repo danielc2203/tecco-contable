@@ -278,15 +278,15 @@ def test_nomina_de_principio_a_fin(m):
     n = nomina.aprobar(m.ctx, n.id)
     netos = sum(v.neto for v in n.volantes)
     x = saldos(m)
-    assert x["250505"] == -netos and x["510506"] == 3000000 + 4 * MINIMO_27
+    assert x["25050501"] == -netos and x["51050601"] == 3000000 + 4 * MINIMO_27
     assert contabilidad.contabilizar(m.ctx) == []
     pagar(m, n)
     x = saldos(m)
     # Pagado todo, solo queda lo que se acumula y la retención por declarar.
-    assert not {"250505", "237005", "237006", "237010", "238030"} & x.keys()
-    assert x["236505"] < 0 and x["251010"] < 0 and sum(x.values()) == 0
+    assert not {"25050501", "23700501", "23700601", "23701001", "23803001"} & x.keys()
+    assert x["23650501"] < 0 and x["25101001"] < 0 and sum(x.values()) == 0
     salidas = m.ctx.db.scalars(select(MovimientoCaja)).all()
-    assert len(salidas) == 3 and x["111005"] == -sum(q.valor for q in salidas)
+    assert len(salidas) == 3 and x["11100501"] == -sum(q.valor for q in salidas)
     for _ in range(2):
         with pytest.raises(s.ErrorNegocio):
             pagar(m, n)
@@ -411,7 +411,7 @@ def test_un_ano_completo_y_liquidacion_final(m):
     pagar(m, f, planilla=False)
     x = saldos(m)
     assert not [c for c in x if c.startswith("25")], x
-    assert x["510560"] == 500000 and sum(x.values()) == 0
+    assert x["51056001"] == 500000 and sum(x.values()) == 0
     with pytest.raises(s.ErrorNegocio, match="ya tiene liquidación final"):
         nomina.crear_final(m.ctx, e.id)
     m.ctx.db.rollback()

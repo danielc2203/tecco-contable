@@ -103,6 +103,8 @@ class Linea:
     unidad: str
     precio: Decimal
     tarifa_iva: Decimal | None
+    # Producto del que salió. No va en el documento: dice a qué cuenta entra el ingreso.
+    concepto_id: int | None = None
 
     @property
     def subtotal(self) -> Decimal:

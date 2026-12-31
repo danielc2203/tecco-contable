@@ -15,6 +15,7 @@ from app import (
     web_impuestos,
     web_nomina,
     web_nomina_electronica,
+    web_productos,
 )
 from app.config import config
 
@@ -38,6 +39,7 @@ def crear_app() -> FastAPI:
     app.include_router(web_nomina.router)
     app.include_router(web_nomina_electronica.router)
     app.include_router(web_impuestos.router)
+    app.include_router(web_productos.router)
 
     @app.middleware("http")
     async def cabeceras(request: Request, siguiente):

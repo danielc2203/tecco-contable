@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
+from app import ubl
 from app.dinero import calcular_retencion, pesos, porcentaje
 from app.models import (
     Aprobacion,
@@ -32,6 +33,7 @@ from app.models import (
     MovimientoReserva,
     Obligacion,
     Pago,
+    ParteDocumento,
     Programado,
     Retencion,
     Rol,
@@ -220,11 +222,40 @@ def validar_cuenta(ctx: Contexto, codigo: str) -> str:
     cuenta = ctx.db.scalar(ctx.listar(Cuenta, Cuenta.codigo == codigo))
     if cuenta is None or not cuenta.activa:
         raise ErrorNegocio(f"La cuenta {codigo} no está activa en el plan de cuentas")
-    if ctx.db.scalar(
-        ctx.listar(Cuenta, Cuenta.codigo.startswith(codigo), Cuenta.codigo != codigo).limit(1)
-    ):
-        raise ErrorNegocio(f"La cuenta {codigo} agrupa otras: escoge una de ellas")
+    debajo = ctx.db.scalar(
+        ctx.listar(Cuenta, Cuenta.codigo.startswith(codigo), Cuenta.codigo != codigo)
+        .order_by(func.length(Cuenta.codigo).desc(), Cuenta.codigo)
+        .limit(1)
+    )
+    if debajo:
+        raise ErrorNegocio(
+            f"La cuenta {codigo} agrupa otras: escoge una de ellas, como {debajo.codigo}"
+        )
+    if len(codigo) < 8:
+        raise ErrorNegocio(
+            f"La cuenta {codigo} no recibe movimientos: usa un auxiliar de 8 números"
+            + (f", como {codigo}01" if len(codigo) == 6 else "")
+        )
     return codigo
+
+
+# Clases del plan que puede mover cada tipo y la explicación si se escoge otra.
+CLASES_DE_CUENTA = {
+    TipoConcepto.INGRESO: ("24", "lo que se vende va a una de ingresos, que empieza por 4"),
+    TipoConcepto.GASTO: ("12567", "lo que se compra va a un gasto, un costo o un activo"),
+    TipoConcepto.BANCO: ("12", "un banco o una caja es del activo, como 11100501"),
+}
+
+
+@dataclass
+class DatosProducto:
+    """Lo que la factura propone al escoger el producto."""
+
+    codigo: str = ""
+    unidad: str = "94"
+    precio: Decimal = Decimal(0)
+    tarifa_iva: str = "19"
+    cuenta_devoluciones: str = ""
 
 
 def guardar_concepto(
@@ -236,6 +267,7 @@ def guardar_concepto(
     cuenta: str,
     activo: bool,
     saldo_inicial: Decimal | None = None,
+    producto: DatosProducto | None = None,
 ) -> Concepto:
     ctx.exigir("parametrizar")
     nombre = _texto(nombre, "el nombre", 120)
@@ -251,12 +283,17 @@ def guardar_concepto(
             Concepto.id != (id_ or 0),
         )
     ):
-        raise ErrorNegocio("Ya existe un concepto con ese nombre")
+        raise ErrorNegocio("Ya hay uno con ese nombre")
     if cuenta.strip() != (concepto.cuenta or ""):
         cuenta = validar_cuenta(ctx, cuenta)
+        clases, que = CLASES_DE_CUENTA[concepto.tipo]
+        if cuenta and cuenta[0] not in clases:
+            raise ErrorNegocio(f"La cuenta {cuenta} no sirve: {que}")
     concepto.nombre, concepto.cuenta, concepto.activo = nombre, cuenta.strip(), activo
     if saldo_inicial is not None and concepto.tipo == TipoConcepto.BANCO:
         concepto.saldo_inicial = saldo_inicial
+    if producto:
+        _guardar_producto(ctx, concepto, producto)
     ctx.db.add(concepto)
     ctx.db.flush()
     ctx.auditar(
@@ -271,6 +308,37 @@ def guardar_concepto(
     ctx.db.commit()
     contabilizar(ctx)
     return concepto
+
+
+def _guardar_producto(ctx: Contexto, concepto: Concepto, p: DatosProducto) -> None:
+    if concepto.tipo == TipoConcepto.BANCO:
+        raise ErrorNegocio("Los bancos no son productos")
+    if not concepto.cuenta and ctx.db.scalar(ctx.listar(Cuenta).limit(1)):
+        raise ErrorNegocio("Escribe la cuenta contable del producto")
+    codigo = _texto(p.codigo, "el código", 30, obligatorio=False)
+    if not re.fullmatch(r"[\w .-]*", codigo):
+        raise ErrorNegocio("El código solo lleva letras, números, puntos y guiones")
+    if codigo and (
+        otro := ctx.db.scalar(
+            ctx.listar(Concepto, Concepto.codigo == codigo, Concepto.id != (concepto.id or 0))
+        )
+    ):
+        raise ErrorNegocio(f"«{otro.nombre}» ya tiene el código {codigo}")
+    if p.unidad not in ubl.UNIDADES:
+        raise ErrorNegocio("Escoge la unidad")
+    if p.tarifa_iva not in ubl.TARIFAS_IVA:
+        raise ErrorNegocio("Escoge el IVA")
+    if p.precio < 0:
+        raise ErrorNegocio("El precio no puede ser negativo")
+    concepto.codigo, concepto.unidad = codigo, p.unidad
+    concepto.precio, concepto.tarifa_iva = p.precio, p.tarifa_iva
+    if concepto.tipo == TipoConcepto.INGRESO:
+        devoluciones = p.cuenta_devoluciones.strip()
+        if devoluciones != (concepto.cuenta_devoluciones or ""):
+            validar_cuenta(ctx, devoluciones)
+            if devoluciones and devoluciones[0] not in "24":
+                raise ErrorNegocio("Las devoluciones en ventas van a una cuenta de la 4175")
+        concepto.cuenta_devoluciones = devoluciones
 
 
 def crear_tarifa(
@@ -335,6 +403,8 @@ class DatosDocumento:
     iva: Decimal
     tarifas: list[int] = field(default_factory=list)
     contrato_id: int | None = None
+    # Concepto y valor, si la factura lleva varios productos. Debe sumar el subtotal.
+    partes: list[tuple[int, Decimal]] = field(default_factory=list)
     # Factura electrónica de la bandeja que este documento registra.
     factura_id: int | None = None
 
@@ -354,7 +424,13 @@ def guardar_documento(
     concepto = ctx.obtener(Concepto, datos.concepto_id)
     esperado = TipoConcepto.INGRESO if clase == Clase.POR_COBRAR else TipoConcepto.GASTO
     if concepto.tipo != esperado:
-        raise ErrorNegocio("El concepto no corresponde a este tipo de documento")
+        raise ErrorNegocio("El producto no corresponde a este tipo de documento")
+    if datos.partes:
+        if sum((v for _, v in datos.partes), Decimal(0)) != datos.subtotal:
+            raise ErrorNegocio("Los productos no suman el subtotal")
+        for id_, _ in datos.partes:
+            if ctx.obtener(Concepto, id_).tipo != esperado:
+                raise ErrorNegocio("Un producto no corresponde a este tipo de documento")
     if datos.tipo == TipoDocumento.CUENTA_COBRO:
         if tercero.obligado_a_facturar:
             raise ErrorNegocio(
@@ -414,6 +490,7 @@ def guardar_documento(
         # Lo aprobado era otro contenido: quien aprobó debe volver a mirarlo.
         documento.aprobaciones.clear()
         documento.retenciones.clear()
+        documento.partes.clear()
         ctx.db.flush()
 
     factura = None
@@ -448,6 +525,9 @@ def guardar_documento(
     documento.subtotal = datos.subtotal
     documento.iva = datos.iva
     documento.retenciones = retenciones
+    documento.partes = [
+        ParteDocumento(empresa_id=ctx.empresa.id, concepto_id=c, valor=v) for c, v in datos.partes
+    ]
     documento.total_retenciones = sum((r.valor for r in retenciones), Decimal(0))
     documento.neto = datos.subtotal + datos.iva - documento.total_retenciones
     if documento.neto <= 0:
@@ -842,6 +922,7 @@ _CARGA = (
     selectinload(Documento.concepto),
     selectinload(Documento.pagos),
     selectinload(Documento.contrato),
+    selectinload(Documento.partes).selectinload(ParteDocumento.concepto),
 )
 
 

@@ -103,7 +103,7 @@ def cargar(db, clave: str) -> None:
     )  # fmt: skip
     documento(tipo.CUENTA_COBRO, contratista, gasto, "002", "1800000", vence=10)
     factura = documento(
-        tipo.FACTURA_RECIBIDA, proveedor, gasto, "FV-88", "3000000", iva="570000", vence=15
+        tipo.FACTURA_RECIBIDA, proveedor, gasto, "FV-88", "3000000", iva="57000001", vence=15
     )
     s.aprobar(ctx, factura.id)
     documento(tipo.FACTURA_EMITIDA, proveedor, ingreso, "FE-1", "8000000", iva="1520000", vence=20)
@@ -173,7 +173,8 @@ def mes_completo(ctx: s.Contexto) -> str:
         )
 
     usuales = {
-        TipoConcepto.GASTO: "511035", TipoConcepto.INGRESO: "415540", TipoConcepto.BANCO: "111005",
+        TipoConcepto.GASTO: "51103501", TipoConcepto.INGRESO: "41554001",
+        TipoConcepto.BANCO: "11100501",
     }  # fmt: skip
     for c in db.scalars(ctx.listar(Concepto, Concepto.cuenta == "")).all():
         concepto(c.tipo, c.nombre, usuales[c.tipo], c.id)
@@ -188,23 +189,33 @@ def mes_completo(ctx: s.Contexto) -> str:
     for m in db.scalars(ctx.listar(MovimientoBanco, MovimientoBanco.motivo != "")).all():
         motivo = m.motivo
         banco.deshacer(ctx, m.id)
-        banco.explicar(ctx, m.id, motivo, "511510")
-    ahorros = concepto(TipoConcepto.BANCO, "Cuenta de ahorros", "112005")
-    ventas = concepto(TipoConcepto.INGRESO, "Proyectos de software", "415540")
-    nube = concepto(TipoConcepto.GASTO, "Nube e internet", "513555")
-    arriendo = concepto(TipoConcepto.GASTO, "Arriendo de oficina", "512010")
-    papeleria = concepto(TipoConcepto.GASTO, "Papelería", "519530")
-    contable = concepto(TipoConcepto.GASTO, "Asesoría contable", "511030")
+        banco.explicar(ctx, m.id, motivo, "51151001")
+    ahorros = concepto(TipoConcepto.BANCO, "Cuenta de ahorros", "11200501")
+    plan.agregar(ctx, "41554002", "Soporte y mantenimiento")
+    ventas = concepto(
+        TipoConcepto.INGRESO, "Proyectos de software", "41554001",
+        producto=s.DatosProducto(codigo="PRO", cuenta_devoluciones="41750501"),
+    )  # fmt: skip
+    soporte = concepto(
+        TipoConcepto.INGRESO, "Hora de soporte", "41554002",
+        producto=s.DatosProducto(
+            codigo="SOP", unidad="HUR", precio=Decimal(120000), cuenta_devoluciones="41750501"
+        ),
+    )  # fmt: skip
+    nube = concepto(TipoConcepto.GASTO, "Nube e internet", "51355501")
+    arriendo = concepto(TipoConcepto.GASTO, "Arriendo de oficina", "51201001")
+    papeleria = concepto(TipoConcepto.GASTO, "Papelería", "51953001")
+    contable = concepto(TipoConcepto.GASTO, "Asesoría contable", "51103001")
 
     def tarifa(nombre: str, porcentaje: str, cuenta: str) -> int:
         return s.crear_tarifa(
             ctx, nombre=nombre, base=BaseRetencion.SUBTOTAL, porcentaje=Decimal(porcentaje),
-            base_minima=Decimal(0), cuenta=cuenta, cuenta_a_favor="135515", desde=antes,
+            base_minima=Decimal(0), cuenta=cuenta, cuenta_a_favor="13551501", desde=antes,
         ).id  # fmt: skip
 
-    honorarios = tarifa("Honorarios (ejemplo)", "10", "236515")
-    servicios = tarifa("Software (ejemplo)", "3.5", "236525")
-    arrendamientos = tarifa("Arrendamientos (ejemplo)", "3.5", "236530")
+    honorarios = tarifa("Honorarios (ejemplo)", "10", "23651501")
+    servicios = tarifa("Software (ejemplo)", "3.5", "23652501")
+    arrendamientos = tarifa("Arrendamientos (ejemplo)", "3.5", "23653001")
 
     # ---------- Personas ----------
     lugar = dict(direccion="Calle 1 # 2-3", municipio="11001", codigo_postal="110111")
@@ -251,8 +262,8 @@ def mes_completo(ctx: s.Contexto) -> str:
         )  # fmt: skip
 
     manual(
-        apertura, "Saldos iniciales de la empresa ficticia", ("111005", 60000000, 0),
-        ("152805", 12000000, 0), ("310510", 128000000, 0), ("310505", 0, 200000000),
+        apertura, "Saldos iniciales de la empresa ficticia", ("11100501", 60000000, 0),
+        ("15280501", 12000000, 0), ("31051001", 128000000, 0), ("31050501", 0, 200000000),
     )  # fmt: skip
 
     # ---------- Entradas, salidas, ventas y compras ----------
@@ -292,7 +303,7 @@ def mes_completo(ctx: s.Contexto) -> str:
         return d
 
     compra, venta = TipoDocumento.FACTURA_RECIBIDA, TipoDocumento.FACTURA_EMITIDA
-    mover(dia(2), TipoCaja.ENTRADA, 15000000, "Aporte de capital de los socios", "310510")
+    mover(dia(2), TipoCaja.ENTRADA, 15000000, "Aporte de capital de los socios", "31051001")
     mover(dia(3), TipoCaja.TRASLADO, 10000000, "Traslado a ahorros", destino=ahorros.id)
     documento(venta, cliente, ventas, "EJ-101", dia(4), "Portal web, primera entrega", 35000000,
               [servicios], dia(15))  # fmt: skip
@@ -307,7 +318,7 @@ def mes_completo(ctx: s.Contexto) -> str:
         TipoDocumento.CUENTA_COBRO, contador, contable, "7", dia(20), "Asesoría contable del mes",
         1800000, [honorarios], dia(23),
     )  # fmt: skip
-    mover(dia(16), TipoCaja.SALIDA, 214000, "Energía y teléfono", "513530")
+    mover(dia(16), TipoCaja.SALIDA, 214000, "Energía y teléfono", "51353001")
 
     # ---------- Nómina ----------
     def liquidar(tipo: TipoNomina, mes: date, pago: date, planilla: date | None) -> None:
@@ -333,7 +344,9 @@ def mes_completo(ctx: s.Contexto) -> str:
     if inicio.month in (6, 12):
         liquidar(TipoNomina.PRIMA, inicio, dia(18), None)
     liquidar(TipoNomina.MENSUAL, inicio, fin, None)
-    manual(fin, "Depreciación de los computadores", ("516020", 333333, 0), ("159220", 0, 333333))
+    manual(
+        fin, "Depreciación de los computadores", ("51602001", 333333, 0), ("15922001", 0, 333333)
+    )
 
     # ---------- Banco: todo cruza solo y quedan dos líneas para practicar ----------
     extracto += [(fin, "GMF 4X1000", "", Decimal(-186400)), (fin, "CUOTA DE MANEJO", "",
@@ -354,10 +367,10 @@ def mes_completo(ctx: s.Contexto) -> str:
         ctx,
         emision.DatosEmision(
             ficha=uuid.uuid4(), tipo=TipoEmitido.FACTURA, tercero_id=cliente.id,
-            vence=hoy + timedelta(days=30), medio_pago="47", concepto_id=ventas.id,
+            vence=hoy + timedelta(days=30), medio_pago="47", concepto_id=soporte.id,
             lineas=[
-                ubl.Linea("Soporte técnico del portal", "SOP-1", Decimal(10), "HUR",
-                          Decimal(120000), Decimal(19))
+                ubl.Linea("Soporte técnico del portal", soporte.codigo, Decimal(10),
+                          soporte.unidad, soporte.precio, Decimal(19))
             ],
         ),
     )  # fmt: skip

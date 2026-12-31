@@ -48,7 +48,7 @@ def crear(
     if tipo == TipoDocumento.CUENTA_COBRO and (tercero.obligado_a_facturar or iva):
         raise s.ErrorNegocio("Una cuenta de cobro es de quien no factura y no lleva IVA")
     if ctx.obtener(Concepto, concepto_id).tipo != TipoConcepto.GASTO:
-        raise s.ErrorNegocio("Escoge un concepto de gasto")
+        raise s.ErrorNegocio("Escoge un producto o servicio de los que se compran")
     if subtotal <= 0:
         raise s.ErrorNegocio("El subtotal debe ser mayor que cero")
     if not 1 <= dia <= 28:

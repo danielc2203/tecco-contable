@@ -9,7 +9,7 @@
   <div class="campos"><label>Cuenta<select name="banco_id" required><option value="">Escoge</option>{% for b in bancos %}<option value="{{ b.id }}" {% if bancos|length == 1 %}selected{% endif %}>{{ b.nombre }}</option>{% endfor %}</select></label>
   <label>Archivo <span class="pista">CSV o Excel (.xlsx) con fecha, descripción y valor</span><input type="file" name="archivo" accept=".csv,.txt,.xlsx" required></label></div>
   <div class="acciones"><button>Cargar extracto</button></div></form>
-{% else %}<p class="tarjeta">Crea primero la cuenta de banco en <a href="/parametros">Conceptos y retenciones</a>.</p>{% endif %}{% endif %}
+{% else %}<p class="tarjeta">Crea primero la cuenta de banco en <a href="/parametros">Bancos y retenciones</a>.</p>{% endif %}{% endif %}
 <section class="tarjeta"><h2>Por conciliar</h2>
 {% for x in propuestas %}{% set m = x.movimiento %}<div class="movimiento">
   <div><strong>{{ m.descripcion or 'Sin descripción' }}</strong><br><span class="suave pequeno">{{ m.fecha }}, {{ m.banco.nombre }}{% if m.referencia %}, ref. {{ m.referencia }}{% endif %}</span></div>

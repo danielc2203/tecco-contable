@@ -19,7 +19,8 @@ docker compose exec app python -m app.cli   # crea la empresa y tu usuario
 Abre http://localhost:8000. Para verlo con datos ficticios, usa `python -m app.demo` en vez de
 `app.cli`; exige una base vacía.
 
-Primeros pasos: crea los conceptos y el banco en «Conceptos y retenciones», luego los terceros.
+Primeros pasos: carga el plan de cuentas, crea lo que se vende y se compra en «Productos y
+servicios» y el banco en «Bancos y retenciones», luego los terceros.
 El contador define las cuentas y las tarifas de retención. En «Plan de cuentas» puede cargar un Excel
 o un plan básico, y en «Contabilidad» confirma las cuentas que usan los comprobantes automáticos.
 
@@ -59,11 +60,18 @@ Para correrlo sin Docker, define `DATABASE_URL` en `.env`. Las pruebas usan
 ## Lo que hace solo
 
 - **Facturas electrónicas:** lee XML y ZIP de la DIAN (anexo técnico 1.9). Si el tercero tiene una
-  factura anterior, repite el concepto y las retenciones vigentes. Leer el XML no prueba que sea
+  factura anterior, repite el producto y las retenciones vigentes. Leer el XML no prueba que sea
   auténtico: cada documento enlaza la consulta del CUFE en la DIAN.
 - **Banco:** lee extractos en CSV o Excel y concilia lo que solo tiene una opción posible.
 - **Plan de cuentas:** se carga desde el Excel de Siigo o uno con Código y Nombre. Si el NIT del
-  archivo es de otra empresa, pide confirmar que ya se quitaron sus datos.
+  archivo es de otra empresa, pide confirmar que ya se quitaron sus datos. Solo reciben movimientos
+  los auxiliares de 8 números o sus subauxiliares de 10. Al crear el primer auxiliar de una
+  subcuenta, lo que usaba la subcuenta pasa a él. Se descarga en Excel, se corrige y se vuelve a
+  cargar.
+- **Productos y servicios:** cada uno está atado a su cuenta contable y, si se vende, a la de
+  devoluciones que usa la nota crédito. Una factura puede llevar varios y cada uno entra a su
+  cuenta. La pantalla del documento muestra el comprobante. Son servicios: no hay cuentas de
+  inventario ni de costo de ventas.
 - **Cuentas programadas:** el servicio `tareas` las registra cada mes (`python -m app.tareas`).
 - **Avisos:** vencimientos, documento soporte, recibo de compras a crédito, contratos y calendario.
 

@@ -173,7 +173,10 @@ class Tercero(Base):
 
 
 class Concepto(Base):
-    """Clasificación contable de un movimiento. La cuenta la define el contador."""
+    """Producto o servicio, o cuenta de banco, atado a la cuenta contable que mueve.
+
+    La cuenta la define el contador. Un ingreso es lo que se vende y un gasto, lo que se compra.
+    """
 
     __tablename__ = "conceptos"
 
@@ -185,10 +188,26 @@ class Concepto(Base):
     activo: Mapped[bool] = mapped_column(default=True)
     # Solo para bancos y caja: lo que había antes del primer movimiento registrado.
     saldo_inicial: Mapped[Decimal] = mapped_column(Dinero, default=Decimal(0), server_default="0")
+    # Solo para lo que se vende: lo que la factura propone. Sin precio, se escribe en cada una.
+    codigo: Mapped[str] = mapped_column(String(30), default="", server_default="")
+    unidad: Mapped[str] = mapped_column(String(3), default="94", server_default="94")
+    precio: Mapped[Decimal] = mapped_column(Dinero, default=Decimal(0), server_default="0")
+    # Recibe lo que se anula con nota crédito. Sin ella, se resta del ingreso.
+    cuenta_devoluciones: Mapped[str] = mapped_column(String(20), default="", server_default="")
+    # Como en ubl.TARIFAS_IVA: vacío es excluido.
+    tarifa_iva: Mapped[str] = mapped_column(String(2), default="19", server_default="19")
 
     __table_args__ = (
         UniqueConstraint("empresa_id", "id"),
         UniqueConstraint("empresa_id", "tipo", "nombre"),
+        CheckConstraint("precio >= 0", name="ck_conceptos_precio"),
+        Index(
+            "uq_conceptos_codigo",
+            "empresa_id",
+            "codigo",
+            unique=True,
+            postgresql_where="codigo <> ''",
+        ),
     )
 
 
@@ -303,6 +322,9 @@ class Documento(Base):
     retenciones: Mapped[list["Retencion"]] = relationship(
         cascade="all, delete-orphan", order_by="Retencion.id"
     )
+    partes: Mapped[list["ParteDocumento"]] = relationship(
+        cascade="all, delete-orphan", order_by="ParteDocumento.id"
+    )
     aprobaciones: Mapped[list["Aprobacion"]] = relationship(
         cascade="all, delete-orphan", order_by="Aprobacion.id"
     )
@@ -338,6 +360,13 @@ class Documento(Base):
     @property
     def codigo(self) -> str:
         return f"{'CXP' if self.clase == Clase.POR_PAGAR else 'CXC'}-{self.radicado:05d}"
+
+    @property
+    def reparto(self) -> list[tuple[Concepto, Decimal]]:
+        """Cuánto del subtotal es de cada producto."""
+        if not self.partes:
+            return [(self.concepto, self.subtotal)]
+        return [(x.concepto, x.valor) for x in self.partes]
 
     @property
     def pagado(self) -> Decimal:
@@ -376,6 +405,31 @@ class Documento(Base):
     @property
     def provisional(self) -> bool:
         return self.numero.startswith(PROVISIONAL)
+
+
+class ParteDocumento(Base):
+    """Reparto del subtotal cuando una factura lleva varios productos."""
+
+    __tablename__ = "partes_documento"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    empresa_id: Mapped[int]
+    documento_id: Mapped[int]
+    concepto_id: Mapped[int]
+    valor: Mapped[Decimal] = mapped_column(Dinero)
+
+    concepto: Mapped[Concepto] = relationship(viewonly=True)
+
+    __table_args__ = (
+        UniqueConstraint("documento_id", "concepto_id"),
+        ForeignKeyConstraint(
+            ["empresa_id", "documento_id"], ["documentos.empresa_id", "documentos.id"]
+        ),
+        ForeignKeyConstraint(
+            ["empresa_id", "concepto_id"], ["conceptos.empresa_id", "conceptos.id"]
+        ),
+        CheckConstraint("valor > 0", name="ck_partes_documento_valor"),
+    )
 
 
 class Retencion(Base):

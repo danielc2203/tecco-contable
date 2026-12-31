@@ -30,7 +30,8 @@
     {% if puede(ctx.rol, 'libros') %}<a href="/contabilidad" {% if ruta.startswith('/contabilidad') %}class="actual"{% endif %}>Contabilidad</a><a href="/impuestos" {% if ruta.startswith('/impuestos') %}class="actual"{% endif %}>Impuestos</a>{% endif %}
     <a href="/terceros" {% if ruta == '/terceros' %}class="actual"{% endif %}>Terceros</a>
     <a href="/cuentas" {% if ruta.startswith('/cuentas') %}class="actual"{% endif %}>Plan de cuentas</a>
-    <a href="/parametros" {% if ruta.startswith('/parametros') %}class="actual"{% endif %}>Conceptos y retenciones</a>
+    <a href="/productos" {% if ruta.startswith('/productos') %}class="actual"{% endif %}>Productos y servicios</a>
+    <a href="/parametros" {% if ruta.startswith('/parametros') %}class="actual"{% endif %}>Bancos y retenciones</a>
     {% if puede(ctx.rol, 'exportar') %}<a href="/exportar" {% if ruta == '/exportar' %}class="actual"{% endif %}>Para el contador</a>{% endif %}
     {% if puede(ctx.rol, 'administrar') %}<a href="/equipo" {% if ruta.startswith('/equipo') %}class="actual"{% endif %}>Equipo</a>{% endif %}
     <div class="pie apilado">

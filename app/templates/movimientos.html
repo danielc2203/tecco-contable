@@ -13,7 +13,7 @@
 <label>Descripción<input name="descripcion" value="{{ v.descripcion }}" maxlength="300" required></label>
 <label>Tercero <span class="pista">Opcional</span><select name="tercero_id"><option value="">Ninguno</option>{% for t in terceros %}<option value="{{ t.id }}" {% if t.id|string == v.tercero_id %}selected{% endif %}>{{ t.nombre }}</option>{% endfor %}</select></label>
 <label>Referencia <span class="pista">Opcional</span><input name="referencia" value="{{ v.referencia }}" maxlength="80"></label></div>
-<div class="acciones"><button>Registrar</button></div></form>{{ lista_cuentas(cuentas) }}{% else %}<p class="tarjeta">Crea primero la cuenta de banco o caja en <a href="/parametros">Conceptos y retenciones</a>.</p>{% endif %}{% endif %}
+<div class="acciones"><button>Registrar</button></div></form>{{ lista_cuentas(cuentas) }}{% else %}<p class="tarjeta">Crea primero la cuenta de banco o caja en <a href="/parametros">Bancos y retenciones</a>.</p>{% endif %}{% endif %}
 <section class="tarjeta"><h2>Registrados</h2><form class="filtros" method="get">{{ periodo(desde, hasta) }}<button class="secundario">Ver periodo</button></form>
 {% if lista %}<div class="tabla"><table><thead><tr><th>Fecha</th><th>Descripción</th><th>Cuentas</th><th class="num">Entra</th><th class="num">Sale</th><th></th></tr></thead><tbody>
 {% for m in lista %}<tr><td class="fecha">{{ m.fecha }}</td><td>{{ m.descripcion }}{% if m.tercero %}<br><span class="suave pequeno">{{ m.tercero.nombre }}</span>{% endif %}</td><td>{{ m.banco.nombre }}{% if m.destino %} a {{ m.destino.nombre }}{% endif %}<br><span class="suave pequeno">{{ m.contrapartidas|map(attribute='cuenta')|unique|join(', ') }} {{ 'En el extracto' if m.id in en_extracto }}</span></td>

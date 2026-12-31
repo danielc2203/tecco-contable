@@ -8,11 +8,19 @@ from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import Response
 from sqlalchemy.orm import selectinload
 
-from app import emision, ubl
+from app import contabilidad, emision, ubl
 from app import servicios as s
 from app.config import config
 from app.dinero import leer_valor, pesos
-from app.models import Contrato, Documento, Emitido, TarifaRetencion, TipoConcepto, TipoEmitido
+from app.models import (
+    Concepto,
+    Contrato,
+    Documento,
+    Emitido,
+    TarifaRetencion,
+    TipoConcepto,
+    TipoEmitido,
+)
 from app.web import CSRF, Ctx, _entero, _fecha, _uuid, ir, pagina, plantillas
 from app.web_automatizacion import _conceptos, _intentar, _leer, _terceros
 
@@ -158,8 +166,8 @@ def agregar_numeracion(
 
 
 def _formulario(request, ctx, v, renglones, *, cuenta=None, error=None):
-    vacio = {"descripcion": "", "codigo": "", "cantidad": "", "unidad": "94", "precio": "",
-             "iva": "19"}  # fmt: skip
+    vacio = {"producto": "", "descripcion": "", "cantidad": "", "unidad": "", "precio": "",
+             "iva": "producto"}  # fmt: skip
     total = 1 if cuenta else max(RENGLONES, len(renglones))
     return pagina(
         request, "emision_form.html", ctx, estado=422 if error else 200, error=error, v=v,
@@ -217,12 +225,12 @@ def emitir(
     ficha: Annotated[str, Form()] = "",
     documento_id: Annotated[str, Form()] = "",
     tercero_id: Annotated[str, Form()] = "",
-    concepto_id: Annotated[str, Form()] = "",
     contrato_id: Annotated[str, Form()] = "",
     vence: Annotated[str, Form()] = "",
     medio_pago: Annotated[str, Form()] = "",
     nota: Annotated[str, Form()] = "",
     tarifas: Annotated[list[str] | None, Form()] = None,
+    producto: Annotated[list[str] | None, Form()] = None,
     descripcion: Annotated[list[str] | None, Form()] = None,
     codigo: Annotated[list[str] | None, Form()] = None,
     cantidad: Annotated[list[str] | None, Form()] = None,
@@ -232,30 +240,46 @@ def emitir(
 ):
     ctx.exigir("registrar")
     cuenta = ctx.obtener(Documento, _entero(documento_id, "")) if documento_id else None
-    columnas = [x or [] for x in (descripcion, codigo, cantidad, unidad, precio, iva)]
-    nombres = ("descripcion", "codigo", "cantidad", "unidad", "precio", "iva")
+    columnas = dict(
+        producto=producto, descripcion=descripcion, codigo=codigo, cantidad=cantidad,
+        unidad=unidad, precio=precio, iva=iva,
+    )  # fmt: skip
+    # Una factura toma el código del producto; un documento soporte no tiene producto propio.
+    del columnas["producto" if cuenta else "codigo"]
     renglones = [
-        dict(zip(nombres, fila, strict=True))
-        for fila in zip(*columnas, strict=False)
-        if fila[0].strip() or fila[4].strip()
-    ][: emision.MAXIMO_LINEAS + 1]
+        x
+        for fila in zip(*(c or [] for c in columnas.values()), strict=False)
+        if any((x := dict(zip(columnas, fila, strict=True))).get(k, "").strip()
+               for k in ("producto", "descripcion", "precio"))
+    ][: emision.MAXIMO_LINEAS + 1]  # fmt: skip
     try:
         lineas = []
         for i, x in enumerate(renglones, 1):
-            if x["iva"] not in ubl.TARIFAS_IVA:
+            p = None
+            if not cuenta:
+                p = ctx.obtener(
+                    Concepto, _entero(x["producto"], f"Escoge el producto del renglón {i}")
+                )
+            tarifa = p.tarifa_iva if p and x["iva"] == "producto" else x["iva"]
+            if tarifa not in ubl.TARIFAS_IVA:
                 raise s.ErrorNegocio(f"Escoge el IVA del renglón {i}")
+            if not x["precio"].strip() and not (p and p.precio):
+                raise s.ErrorNegocio(f"Escribe el valor unitario del renglón {i}")
             lineas.append(
                 ubl.Linea(
-                    descripcion=x["descripcion"], codigo=x["codigo"], unidad=x["unidad"],
-                    cantidad=_cantidad(x["cantidad"] or "1"), precio=leer_valor(x["precio"]),
-                    tarifa_iva=ubl.TARIFAS_IVA[x["iva"]],
+                    descripcion=x["descripcion"].strip() or (p.nombre if p else ""),
+                    codigo=p.codigo if p else x["codigo"],
+                    unidad=x["unidad"] or (p.unidad if p else ""),
+                    cantidad=_cantidad(x["cantidad"] or "1"),
+                    precio=leer_valor(x["precio"]) if x["precio"].strip() else p.precio,
+                    tarifa_iva=ubl.TARIFAS_IVA[tarifa],
+                    concepto_id=p.id if p else None,
                 )
-            )  # fmt: skip
+            )
         datos = emision.DatosEmision(
             ficha=_uuid(ficha),
             tipo=TipoEmitido.SOPORTE if cuenta else TipoEmitido.FACTURA,
             tercero_id=cuenta.tercero_id if cuenta else _entero(tercero_id, "Escoge el cliente"),
-            concepto_id=None if cuenta else _entero(concepto_id, "Escoge el concepto"),
             contrato_id=_entero(contrato_id, "Contrato no válido") if contrato_id else None,
             vence=_fecha(vence, "la fecha de vencimiento"),
             medio_pago=medio_pago,
@@ -268,7 +292,7 @@ def emitir(
     except (s.ErrorNegocio, ValueError) as e:
         ctx.db.rollback()
         v = dict(
-            ficha=ficha, tercero_id=tercero_id, concepto_id=concepto_id, contrato_id=contrato_id,
+            ficha=ficha, tercero_id=tercero_id, contrato_id=contrato_id,
             vence=vence, medio_pago=medio_pago, nota=nota, tarifas=tarifas or [],
         )  # fmt: skip
         return _formulario(request, ctx, v, renglones, cuenta=cuenta, error=str(e))
@@ -279,8 +303,13 @@ def _ver_emitido(request, ctx, id_, error=None):
     e = next(iter(emision.listar(ctx, Emitido.id == id_)), None)
     if e is None:
         raise s.NoExiste
+    productos = {
+        c.id: c for c in ctx.db.scalars(ctx.listar(Concepto, Concepto.tipo == TipoConcepto.INGRESO))
+    }
     return pagina(
         request, "emitido.html", ctx, estado=422 if error else 200, error=error, e=e,
+        productos=productos,
+        vista=contabilidad.vista_documento(ctx, e.documento) if e.documento else None,
         lineas=emision._leer_lineas(e.lineas), unidades=ubl.UNIDADES,
         no_envia=emision.puede_enviar(e), ficha=str(uuid.uuid4()),
         consulta=ubl.enlace_consulta(e.codigo, e.ambiente),

@@ -23,6 +23,7 @@ from app import (
     web_impuestos,
     web_nomina,
     web_nomina_electronica,
+    web_productos,
 )
 from app import servicios as s
 from app.models import (
@@ -51,6 +52,7 @@ RUTAS = [
         web_nomina,
         web_impuestos,
         web_nomina_electronica,
+        web_productos,
     )
     for r in modulo.router.routes
     if isinstance(r, APIRoute)
@@ -87,13 +89,13 @@ def datos(m):
     plan.cargar_basico(m.ctx)
     caja.registrar(
         m.ctx, ficha=uuid.uuid4(), tipo=TipoCaja.ENTRADA, fecha=s.hoy(), banco_id=m.banco.id,
-        valor=Decimal(9), descripcion="Aporte secreto", cuenta="310515",
+        valor=Decimal(9), descripcion="Aporte secreto", cuenta="31051501",
     )  # fmt: skip
     contabilidad.registrar_manual(
         m.ctx, ficha=uuid.uuid4(), fecha=s.hoy(), descripcion="Ajuste secreto",
         renglones=[
-            contabilidad.Renglon("519595", None, Decimal(7), Decimal(0)),
-            contabilidad.Renglon("110505", None, Decimal(0), Decimal(7)),
+            contabilidad.Renglon("51959501", None, Decimal(7), Decimal(0)),
+            contabilidad.Renglon("11050501", None, Decimal(0), Decimal(7)),
         ],
     )  # fmt: skip
     empleada = m.tercero("Empleada secreto", "CC", "1000222", False)
@@ -144,6 +146,7 @@ def test_cada_rol_solo_hace_lo_suyo(m, datos):
             "/nomina/volantes/1", "/nomina/volantes/1/quitar", "/nomina/1/recalcular",
             "/nomina/1/borrar", "/nomina/1/anular", "/nomina/1/pagar", "/nomina/1/planilla",
             "/movimientos", "/movimientos/1/reversar", "/contabilidad/reabrir", "/cuentas/basico",
+            "/cuentas/auxiliares", "/productos", "/cuentas",
             "/contabilidad/contabilizar", "/contabilidad/ajustes", "/contabilidad/cerrar",
             "/contabilidad/cerrar-ano", "/contabilidad/comprobantes",
             "/contabilidad/comprobantes/1/reversar",
@@ -161,6 +164,7 @@ def test_cada_rol_solo_hace_lo_suyo(m, datos):
             "/nomina/1/borrar", "/nomina/1/anular", "/nomina/1/pagar", "/nomina/1/planilla",
             "/nomina/1/aprobar",
             "/movimientos/1/reversar", "/contabilidad/reabrir", "/cuentas/basico",
+            "/cuentas/auxiliares", "/productos", "/cuentas",
             "/contabilidad/contabilizar", "/contabilidad/ajustes", "/contabilidad/cerrar",
             "/contabilidad/cerrar-ano", "/contabilidad/comprobantes",
             "/contabilidad/comprobantes/1/reversar",

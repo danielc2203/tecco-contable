@@ -1,28 +1,31 @@
 {% extends 'base.html' %}{% from 'macros.html' import oculto %}
-{% macro renglon(c, edita) %}<strong>{{ c.codigo }}</strong> {{ c.nombre }}{% if not c.activa %} <span class="estado">Inactiva</span>{% endif %}{% if edita %} <a class="pequeno" href="/cuentas?editar={{ c.id }}">Editar</a>{% endif %}{% endmacro %}
-{% macro rama(nodo, edita) %}<li>{% if nodo.hijos %}<details><summary>{{ nodo.cuenta.codigo }} {{ nodo.cuenta.nombre }}</summary>{% if edita %}<a class="pequeno" href="/cuentas?editar={{ nodo.cuenta.id }}">Editar {{ nodo.cuenta.codigo }}</a>{% endif %}<ul class="plan">{% for h in nodo.hijos %}{{ rama(h, edita) }}{% endfor %}</ul></details>{% else %}{{ renglon(nodo.cuenta, edita) }}{% endif %}</li>{% endmacro %}
+{% macro renglon(c, edita) %}<strong>{{ c.codigo }}</strong> {{ c.nombre }} <span class="suave pequeno">{{ niveles[c.codigo|length] }}{% if c.codigo in usables %}, transaccional{% endif %}</span>{% if not c.activa %} <span class="estado">Inactiva</span>{% endif %}{% if edita %} <a class="pequeno" href="/cuentas?editar={{ c.id }}">Editar</a>{% endif %}{% endmacro %}
+{% macro rama(nodo, edita) %}<li>{% if nodo.hijos %}<details><summary>{{ nodo.cuenta.codigo }} {{ nodo.cuenta.nombre }} <span class="suave pequeno">{{ niveles[nodo.cuenta.codigo|length] }}</span></summary>{% if edita %}<a class="pequeno" href="/cuentas?editar={{ nodo.cuenta.id }}">Editar {{ nodo.cuenta.codigo }}</a>{% endif %}<ul class="plan">{% for h in nodo.hijos %}{{ rama(h, edita) }}{% endfor %}</ul></details>{% else %}{{ renglon(nodo.cuenta, edita) }}{% endif %}</li>{% endmacro %}
 {% block titulo %}Plan de cuentas{% endblock %}
 {% block contenido %}
 {% set edita = puede(ctx.rol, 'parametrizar') %}
-<div class="titulo"><h1>Plan de cuentas</h1></div>
+<div class="titulo"><h1>Plan de cuentas</h1>{% if total and puede(ctx.rol, 'libros') %}<a class="boton secundario" href="/cuentas/excel">Descargar en Excel</a>{% endif %}</div>
+<p class="nota">Clase (1), Grupo (11), Cuenta (1105), Subcuenta (110505) y Auxiliar (11050501). Solo los auxiliares de 8 números, o sus subauxiliares de 10, reciben movimientos.</p><br>
+{% if sin_auxiliar and edita %}<form class="tarjeta" method="post" action="/cuentas/auxiliares">{{ oculto(csrf) }}<p>{{ sin_auxiliar }} {{ 'subcuenta no tiene' if sin_auxiliar == 1 else 'subcuentas no tienen' }} auxiliar y todavía no se pueden usar. Se puede crear a cada una su auxiliar 01, con el mismo nombre.</p><div class="acciones"><button>Crear los auxiliares que faltan</button></div></form>{% endif %}
 {% if edita and editando %}<form class="tarjeta" method="post" action="/cuentas">{{ oculto(csrf) }}<input type="hidden" name="id" value="{{ editando.id }}"><h2>Editar {{ editando.codigo }}</h2>
   <div class="campos"><label>Nombre<input name="nombre" value="{{ v.nombre }}" maxlength="160" required></label><label class="opcion"><input type="checkbox" name="activa" value="true" {% if v.activa %}checked{% endif %}>Activa</label></div>
   <div class="acciones"><button>Guardar</button><a class="boton secundario" href="/cuentas">Cancelar</a></div></form>{% endif %}
+{% if edita and not editando %}<form class="tarjeta" method="post" action="/cuentas">{{ oculto(csrf) }}<h2>Agregar una cuenta</h2>
+  <div class="campos"><label>Código <span class="pista">Un auxiliar lleva 8 números, como 11200501</span><input name="codigo" value="{{ v.codigo }}" maxlength="10" inputmode="numeric" required></label><label>Nombre<input name="nombre" value="{{ v.nombre }}" maxlength="160" required></label></div>
+  <div class="acciones"><button>Agregar</button></div></form>{% endif %}
 <section class="tarjeta">
   {% if total %}<form class="filtros" method="get"><label>Buscar<input type="search" name="q" value="{{ q }}" placeholder="Código o nombre"></label><button class="secundario">Buscar</button>{% if q %}<a class="boton secundario" href="/cuentas">Ver todo</a>{% endif %}</form>
   {% if halladas is not none %}{% if halladas %}<ul class="plan">{% for c in halladas %}<li>{{ renglon(c, edita) }}</li>{% endfor %}</ul>{% else %}<p class="suave">Ninguna cuenta coincide.</p>{% endif %}
-  {% else %}<ul class="plan">{% for n in clases %}{{ rama(n, edita) }}{% endfor %}</ul><p class="pista">{{ total }} cuentas. En conceptos y retenciones solo se usan las activas que no agrupan otras.</p>{% endif %}
+  {% else %}<ul class="plan">{% for n in clases %}{{ rama(n, edita) }}{% endfor %}</ul><p class="pista">{{ total }} cuentas. En productos, bancos, retenciones y comprobantes solo se usan las transaccionales activas.</p>{% endif %}
   {% else %}<p>Todavía no hay plan de cuentas. El contador puede cargar un Excel o agregar las cuentas una por una.</p>{% endif %}
 </section>
 {% if edita and not editando %}<form class="tarjeta" method="post" action="/cuentas/importar" enctype="multipart/form-data">{{ oculto(csrf) }}<h2>Cargar desde Excel</h2>
-  <p class="suave">Sirve el Excel de cuentas contables que exporta Siigo o cualquiera con las columnas Código y Nombre. Agrega las que falten y no cambia las que ya existen.</p>
+  <p class="suave">Sirve el Excel de cuentas contables o el balance de prueba que exporta Siigo, o cualquiera con las columnas Código y Nombre. Agrega las que falten y no cambia las que ya existen.</p>
   <label>Archivo <span class="pista">Excel (.xlsx)</span><input type="file" name="archivo" accept=".xlsx" required></label>
   <label class="opcion"><input type="checkbox" name="es_modelo" value="true">El Excel es de otra empresa y ya quité sus bancos, terceros y nombres</label>
   <div class="acciones"><button>Cargar cuentas</button></div></form>
 <form class="tarjeta" method="post" action="/cuentas/basico">{{ oculto(csrf) }}<h2>Cargar el plan básico</h2>
-  <p class="suave">Agrega unas 160 cuentas comunes de una empresa de servicios, con los códigos del Plan Único de Cuentas. Sirve para empezar o probar; el contador las ajusta.</p>
+  <p class="suave">Agrega unas 290 cuentas comunes de una empresa de servicios, con los códigos del Plan Único de Cuentas y un auxiliar de 8 números en cada subcuenta. Sirve para empezar o probar; el contador las ajusta.</p>
   <div class="acciones"><button class="secundario">Cargar plan básico</button></div></form>
-<form class="tarjeta" method="post" action="/cuentas">{{ oculto(csrf) }}<h2>Agregar una cuenta</h2>
-  <div class="campos"><label>Código <span class="pista">1, 2, 4, 6, 8 o 10 números</span><input name="codigo" value="{{ v.codigo }}" maxlength="10" inputmode="numeric" required></label><label>Nombre<input name="nombre" value="{{ v.nombre }}" maxlength="160" required></label></div>
-  <div class="acciones"><button>Agregar</button></div></form>{% endif %}
+{% endif %}
 {% endblock %}

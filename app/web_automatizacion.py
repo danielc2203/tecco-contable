@@ -130,7 +130,10 @@ def _cuentas(request, ctx, error=None, q="", editando=None, v=None):
         request, "cuentas.html", ctx, estado=422 if error else 200, error=error,
         clases=plan.arbol(todas),
         halladas=plan.buscar(todas, q) if q.strip() else None,
-        total=len(todas), q=q, editando=editando, v=v or editando or {},
+        total=len(todas), niveles=plan.NOMBRES,
+        sin_auxiliar=len(plan.sin_auxiliar(todas)),
+        usables={c.codigo for c in plan.movimiento(ctx)},
+        q=q, editando=editando, v=v or editando or {},
     )  # fmt: skip
 
 
@@ -154,14 +157,14 @@ def guardar_cuenta(
     def hacer():
         if editando:
             plan.editar(ctx, editando.id, nombre, activa)
-        else:
-            plan.agregar(ctx, codigo, nombre)
+            return "Cuenta guardada"
+        return plan.agregar(ctx, codigo, nombre)
 
     def ver(request, ctx, error):
         v = dict(codigo=codigo, nombre=nombre, activa=activa)
         return _cuentas(request, ctx, error, editando=editando, v=v)
 
-    return _intentar(request, ctx, hacer, "/cuentas", "Cuenta guardada", ver)
+    return _intentar(request, ctx, hacer, "/cuentas", "", ver)
 
 
 @router.post("/cuentas/importar", dependencies=[CSRF])
@@ -175,6 +178,21 @@ def importar_cuentas(
         request, ctx, lambda: plan.importar(ctx, _leer(archivo), es_modelo=es_modelo),
         "/cuentas", "", _cuentas,
     )  # fmt: skip
+
+
+@router.post("/cuentas/auxiliares", dependencies=[CSRF])
+def crear_auxiliares(request: Request, ctx: Ctx):
+    return _intentar(request, ctx, lambda: plan.crear_auxiliares(ctx), "/cuentas", "", _cuentas)
+
+
+@router.get("/cuentas/excel")
+def descargar_cuentas(ctx: Ctx):
+    ctx.exigir("libros")
+    return Response(
+        plan.excel(ctx),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="plan-de-cuentas.xlsx"'},
+    )
 
 
 @router.post("/cuentas/basico", dependencies=[CSRF])
@@ -452,7 +470,7 @@ def crear_programado(
             ctx,
             tipo=TipoDocumento(tipo),
             tercero_id=_entero(tercero_id, "Escoge quién cobra"),
-            concepto_id=_entero(concepto_id, "Escoge el concepto"),
+            concepto_id=_entero(concepto_id, "Escoge el producto o servicio"),
             descripcion=descripcion,
             subtotal=leer_valor(subtotal),
             iva=leer_valor(iva or "0"),

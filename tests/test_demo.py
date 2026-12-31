@@ -39,7 +39,7 @@ def test_un_mes_completo_cuadra(db, monkeypatch, hoy):
         assert control == libros, nombre
     assert contabilidad.situacion_financiera(ctx, hoy).diferencia == 0
     pasivo = {x.cuenta: x.final for x in contabilidad.saldos(ctx, hoy, hoy)}
-    assert pasivo["250505"] == 0  # Los sueldos pagados no quedan debiéndose.
+    assert pasivo["25050501"] == 0  # Los sueldos pagados no quedan debiéndose.
     r = contabilidad.estado_de_resultados(ctx, date(2026, 1, 1), hoy)
     assert r.ingresos.total > 50000000 and r.gastos.total > 10000000 and r.neta > 0
     # Del mes solo quedan las dos líneas de práctica y las que ya traía el ejemplo.

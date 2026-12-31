@@ -459,8 +459,9 @@ def _firmar(ctx: s.Contexto, e: Emitido, n: Numeracion, datos: DatosFiscales, t:
 
 def _guardar_lineas(lineas: list[ubl.Linea]) -> list[dict]:
     return [
-        {k: v if v is None else str(v) for k, v in asdict(x).items()} for x in lineas
-    ]  # fmt: skip
+        {k: v if v is None or k == "concepto_id" else str(v) for k, v in asdict(x).items()}
+        for x in lineas
+    ]
 
 
 def _leer_lineas(lineas: list[dict]) -> list[ubl.Linea]:
@@ -469,6 +470,7 @@ def _leer_lineas(lineas: list[dict]) -> list[ubl.Linea]:
             descripcion=x["descripcion"], codigo=x["codigo"], cantidad=Decimal(x["cantidad"]),
             unidad=x["unidad"], precio=Decimal(x["precio"]),
             tarifa_iva=None if x["tarifa_iva"] is None else Decimal(x["tarifa_iva"]),
+            concepto_id=x.get("concepto_id"),
         )
         for x in lineas
     ]  # fmt: skip
@@ -495,10 +497,11 @@ def emitir(ctx: s.Contexto, d: DatosEmision) -> Emitido:
     if d.tipo == TipoEmitido.SOPORTE:
         _validar_soporte(ctx, d, tercero, subtotal)
     else:
-        concepto = ctx.obtener(Concepto, d.concepto_id or 0)
-        if concepto.tipo != TipoConcepto.INGRESO:
-            raise s.ErrorNegocio("Escoge un concepto de ingreso")
-        concepto_id = concepto.id
+        for x in d.lineas:
+            x.concepto_id = x.concepto_id or d.concepto_id
+            if ctx.obtener(Concepto, x.concepto_id or 0).tipo != TipoConcepto.INGRESO:
+                raise s.ErrorNegocio("Escoge un producto de los que se venden")
+        concepto_id = d.lineas[0].concepto_id
         # Se comprueba antes de firmar que después pueda entrar a la cartera.
         s.revisar_venta(ctx, tercero, d.contrato_id, d.tarifas, subtotal, iva)
     n = _numeracion(ctx, d.tipo, datos.ambiente)
@@ -639,6 +642,10 @@ def registrar(ctx: s.Contexto, id_: int) -> Documento:
     if e.documento_id:
         return ctx.obtener(Documento, e.documento_id)
     fecha = e.momento.astimezone(s.BOGOTA).date()
+    partes: dict[int, Decimal] = {}
+    for x in _leer_lineas(e.lineas):
+        de = x.concepto_id or e.concepto_id
+        partes[de] = partes.get(de, Decimal(0)) + x.subtotal
     documento = s.guardar_documento(
         ctx,
         s.DatosDocumento(
@@ -647,6 +654,7 @@ def registrar(ctx: s.Contexto, id_: int) -> Documento:
             descripcion="; ".join(x["descripcion"] for x in e.lineas)[:2000],
             fecha=fecha, vence=max(e.vence, fecha), subtotal=e.subtotal, iva=e.iva,
             tarifas=e.tarifas, contrato_id=e.contrato_id,
+            partes=list(partes.items()) if len(partes) > 1 else [],
         ),
     )  # fmt: skip
     e.documento_id = documento.id

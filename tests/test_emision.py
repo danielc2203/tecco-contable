@@ -312,7 +312,7 @@ def test_datos_que_impiden_emitir(m):
     m.proveedor.correo, m.contratista.codigo_postal = "a@b.co", "110111"
     m.ctx.db.commit()
     for kw, aviso in (
-        ({"concepto_id": m.gasto.id}, "concepto de ingreso"), ({"medio_pago": "9"}, "medio"),
+        ({"concepto_id": m.gasto.id}, "los que se venden"), ({"medio_pago": "9"}, "medio"),
         ({"vence": s.hoy() - timedelta(days=1)}, "vencimiento"),
         ({"tipo": TipoEmitido.NOTA_CREDITO}, "desde el documento"),
         ({"lineas": []}, "al menos un"), ({"lineas": [linea()] * 101}, "máximo 100"),
@@ -625,9 +625,9 @@ def test_recorrido_en_pantalla(nav, m):
     nav.ingresar()
     assert "Preparar pruebas" not in nav.ver("/emision/ajustes").text
     campos = {
-        "ficha": str(uuid.uuid4()), "tercero_id": m.proveedor.id, "concepto_id": m.ingreso.id,
+        "ficha": str(uuid.uuid4()), "tercero_id": m.proveedor.id,
         "vence": s.hoy(), "medio_pago": "47", "descripcion": ["<b>Sitio</b>", ""],
-        "codigo": ["", ""], "cantidad": ["2", ""], "unidad": ["94", "94"],
+        "producto": [m.ingreso.id, ""], "cantidad": ["2", ""], "unidad": ["94", "94"],
         "precio": ["1.000.000", ""], "iva": ["19", "19"],
     }  # fmt: skip
     r = nav.enviar("/emision/nueva", **{**campos, "precio": ["x", ""]})

@@ -13,7 +13,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from app import banco, contratos, emision, facturas, plan, segundo_paso, ubl
+from app import banco, contabilidad, contratos, emision, facturas, plan, segundo_paso, ubl
 from app import servicios as s
 from app.config import config
 from app.db import sesion_db
@@ -502,7 +502,7 @@ def guardar_documento(
             ficha=_uuid(ficha),
             tipo=TipoDocumento(tipo),
             tercero_id=_entero(tercero_id, "Escoge el tercero"),
-            concepto_id=_entero(concepto_id, "Escoge el concepto"),
+            concepto_id=_entero(concepto_id, "Escoge el producto o servicio"),
             numero=numero,
             descripcion=descripcion,
             fecha=_fecha(fecha, "la fecha del documento"),
@@ -566,6 +566,7 @@ def _detalle(request: Request, ctx: s.Contexto, id_: int, error: str | None = No
         reversados={p.reversa_de for p in documento.pagos if p.reversa_de},
         reserva=(reserva := contratos.saldo_reserva(ctx)),
         disponible=sum((x.saldo for x in banco.saldos(ctx)), s.Decimal(0)) - reserva,
+        vista=contabilidad.vista_documento(ctx, documento),
         ya_aprobo=any(a.usuario_id == ctx.usuario.id for a in documento.aprobaciones),
     )
 
@@ -775,14 +776,14 @@ def _parametros(request, ctx, error=None):
         estado=422 if error else 200,
         error=error,
         conceptos=ctx.db.scalars(
-            ctx.listar(Concepto).order_by(Concepto.tipo, Concepto.nombre)
+            ctx.listar(Concepto, Concepto.tipo == TipoConcepto.BANCO).order_by(Concepto.nombre)
         ).all(),
         tarifas=ctx.db.scalars(
             ctx.listar(TarifaRetencion).order_by(
                 TarifaRetencion.nombre, TarifaRetencion.desde.desc()
             )
         ).all(),
-        tipos=list(TipoConcepto),
+        tipos=[TipoConcepto.BANCO],
         bases=list(BaseRetencion),
         cuentas=plan.movimiento(ctx),
     )
@@ -817,7 +818,7 @@ def guardar_concepto(
     except (s.ErrorNegocio, ValueError) as e:
         ctx.db.rollback()
         return _parametros(request, ctx, str(e))
-    return ir(request, "/parametros", "Concepto guardado")
+    return ir(request, "/parametros", "Cuenta de banco guardada")
 
 
 @router.post("/parametros/tarifas", dependencies=[CSRF])

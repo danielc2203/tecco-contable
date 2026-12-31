@@ -31,9 +31,9 @@ class Mundo:
         self.ctx = ctx
         self.contratista = self.tercero("Ana Contratista", "CC", "52000111", False)
         self.proveedor = self.tercero("Proveedor SAS", "NIT", "800197268-4", True)
-        self.gasto = self.concepto(TipoConcepto.GASTO, "Honorarios", "511035")
-        self.ingreso = self.concepto(TipoConcepto.INGRESO, "Desarrollo", "415540")
-        self.banco = self.concepto(TipoConcepto.BANCO, "Banco", "111005")
+        self.gasto = self.concepto(TipoConcepto.GASTO, "Honorarios", "51103501")
+        self.ingreso = self.concepto(TipoConcepto.INGRESO, "Desarrollo", "41554001")
+        self.banco = self.concepto(TipoConcepto.BANCO, "Banco", "11100501")
 
     def tercero(self, nombre, tipo, numero, obligado):
         return s.guardar_tercero(
@@ -48,7 +48,7 @@ class Mundo:
 
     def tarifa(self, porcentaje="10", desde=date(2026, 1, 1), nombre="Retefuente", **kw):
         return s.crear_tarifa(
-            self.ctx, nombre=nombre, porcentaje=Decimal(porcentaje), desde=desde, cuenta="236515",
+            self.ctx, nombre=nombre, porcentaje=Decimal(porcentaje), desde=desde, cuenta="23651501",
             **{"base": BaseRetencion.SUBTOTAL, "base_minima": Decimal(0), **kw},
         )  # fmt: skip
 
@@ -329,7 +329,7 @@ def test_excel_del_contador(m, db):
     libro = load_workbook(BytesIO(libro_contador(m.ctx, s.hoy(), s.hoy())))
     docs = list(libro["Documentos"].values)
     assert [f[0] for f in docs[1:]] == ["CXP-00001", "CXC-00003"]
-    assert docs[1][8] == "511035" and docs[1][13] == 900000 and docs[1][14] == "PENDIENTE"
+    assert docs[1][8] == "51103501" and docs[1][13] == 900000 and docs[1][14] == "PENDIENTE"
     assert libro["Documentos"]["J2"].data_type == "s"
     assert list(libro["Retenciones"].values)[1][-1] == 100000
     assert [f[7:9] for f in list(libro["Pagos"].values)[1:]] == [

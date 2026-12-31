@@ -118,8 +118,8 @@ def resultado(ctx: s.Contexto, desde: date, hasta: date) -> Resultado:
     def por_concepto(clase: Clase) -> list[tuple[str, Decimal]]:
         suma: dict[str, Decimal] = {}
         for d in lista:
-            if d.clase == clase:
-                suma[d.concepto.nombre] = suma.get(d.concepto.nombre, CERO) + d.subtotal
+            for c, valor in d.reparto if d.clase == clase else ():
+                suma[c.nombre] = suma.get(c.nombre, CERO) + valor
         return sorted(suma.items(), key=lambda x: -x[1])
 
     def total(clase: Clase, campo: str) -> Decimal:
